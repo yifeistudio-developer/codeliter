@@ -26,6 +26,7 @@ async function start(): Promise<void> {
     ),
     adminAuthentication,
     adminOrigin: config.adminOrigin,
+    publicOrigin: config.publicOrigin,
     secureCookies: process.env.NODE_ENV === "production",
     trustProxy: config.trustProxy,
     readinessProbe: {

@@ -12,13 +12,12 @@ import {
 import {
   localizeNote,
   localizeProject,
-  notes,
   profile,
-  projects,
   type Note,
   type Project,
 } from "./content";
-import { categoryOptions, translate, type Language, type MessageKey } from "./i18n";
+import { loadPublicContent } from "./api";
+import { translate, type Language, type MessageKey } from "./i18n";
 import { BrandMark } from "../../shared/components/BrandMark";
 
 type Route = { page: "home" | "notes" | "projects" | "about" | "note" | "project" | "not-found"; slug?: string };
@@ -28,11 +27,19 @@ type SearchItem = { title: string; summary: string; type: string; kind: "note" |
 
 const NavigationContext = createContext<((path: string) => void) | null>(null);
 const LocaleContext = createContext<Language>("zh");
+const ContentContext = createContext<{ notes: Note[]; projects: Project[] }>({
+  notes: [],
+  projects: [],
+});
 const BASE_PATH = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 function withBasePath(path: string) {
   if (!BASE_PATH || !path.startsWith("/") || path.startsWith("//")) return path;
   return `${BASE_PATH}${path === "/" ? "/" : path}`;
+}
+
+function useContent() {
+  return useContext(ContentContext);
 }
 
 function getAppPathname(pathname: string) {
@@ -337,6 +344,7 @@ function NoteRow({ note, index }: { note: Note; index?: number }) {
 }
 
 function ProjectCard({ project, compact = false }: { project: Project; compact?: boolean }) {
+  const { projects } = useContent();
   return (
     <Link href={`/projects/${project.slug}`} className={`project-card ${compact ? "project-card-compact" : ""}`}>
       <div className={`project-art ${project.accent}`}>
@@ -368,6 +376,7 @@ function ProjectCard({ project, compact = false }: { project: Project; compact?:
 function HomePage({ onSearch }: { onSearch: () => void }) {
   const language = useLocale();
   const t = useT();
+  const { notes, projects } = useContent();
   const visibleNotes = notes.map((note) => localizeNote(note, language));
   const visibleProjects = projects.map((project) => localizeProject(project, language));
   return (
@@ -485,9 +494,9 @@ function FilterBar({
   activeKey,
   onChange,
 }: {
-  categories: { key: MessageKey; label: string }[];
-  activeKey: MessageKey;
-  onChange: (category: MessageKey) => void;
+  categories: { key: string; label: string }[];
+  activeKey: string;
+  onChange: (category: string) => void;
 }) {
   const t = useT();
   return (
@@ -510,18 +519,31 @@ function FilterBar({
 function NotesPage({ onSearch }: { onSearch: () => void }) {
   const language = useLocale();
   const t = useT();
-  const categories = categoryOptions(language, "notes");
-  const [categoryKey, setCategoryKey] = useState<MessageKey>("categoryAll");
+  const { notes } = useContent();
+  const [categoryKey, setCategoryKey] = useState("all");
+  const localizedNotes = useMemo(() => notes.map((note) => localizeNote(note, language)), [language, notes]);
+  const selectedCategory = notes.find((note) => note.category === categoryKey);
+  const selectedCategoryLabel = selectedCategory
+    ? localizeNote(selectedCategory, language).category
+    : undefined;
+  const categories = useMemo(
+    () => [
+      { key: "all", label: t("categoryAll") },
+      ...Array.from(new Map(notes.map((note) => [
+        note.category,
+        localizeNote(note, language).category,
+      ])).entries()).map(([key, label]) => ({ key, label })),
+    ],
+    [language, notes, t],
+  );
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 3;
-  const selectedCategory = categories.find((category) => category.key === categoryKey)?.label;
-  const localizedNotes = useMemo(() => notes.map((note) => localizeNote(note, language)), [language]);
   const filtered = useMemo(() => localizedNotes.filter((note) => {
-    const categoryMatch = categoryKey === "categoryAll" || note.category === selectedCategory;
+    const categoryMatch = categoryKey === "all" || note.category === selectedCategoryLabel;
     const searchable = `${note.title} ${note.summary} ${note.category} ${note.tags.join(" ")}`.toLowerCase();
     return categoryMatch && searchable.includes(query.trim().toLowerCase());
-  }), [categoryKey, localizedNotes, query, selectedCategory]);
+  }), [categoryKey, localizedNotes, query, selectedCategoryLabel]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
 
@@ -535,7 +557,7 @@ function NotesPage({ onSearch }: { onSearch: () => void }) {
         <ContentSearch value={query} onChange={setQuery} label={t("searchNotes")} />
       </div>
       <div className="listing-summary" aria-live="polite">
-        <span>{query || categoryKey !== "categoryAll" ? t("foundNotes", { count: filtered.length }) : t("noFilterNotes")}</span>
+        <span>{query || categoryKey !== "all" ? t("foundNotes", { count: filtered.length }) : t("noFilterNotes")}</span>
         <button type="button" className="summary-search-link" onClick={onSearch}>{t("quickSearch")} <span>⌘ K</span></button>
       </div>
       {visible.length > 0 ? (
@@ -547,7 +569,7 @@ function NotesPage({ onSearch }: { onSearch: () => void }) {
           <span className="empty-mark">?</span>
           <h2>{t("noNoteTitle")}</h2>
           <p>{t("noNoteDescription")}</p>
-          <button type="button" className="button button-outline" onClick={() => { setQuery(""); setCategoryKey("categoryAll"); }}>{t("clearFilters")}</button>
+          <button type="button" className="button button-outline" onClick={() => { setQuery(""); setCategoryKey("all"); }}>{t("clearFilters")}</button>
         </div>
       )}
       {pageCount > 1 && (
@@ -566,11 +588,21 @@ function NotesPage({ onSearch }: { onSearch: () => void }) {
 function ProjectsPage() {
   const language = useLocale();
   const t = useT();
-  const categories = categoryOptions(language, "projects");
-  const [categoryKey, setCategoryKey] = useState<MessageKey>("categoryAll");
-  const selectedCategory = categories.find((category) => category.key === categoryKey)?.label;
+  const { projects } = useContent();
+  const [categoryKey, setCategoryKey] = useState("all");
   const localizedProjects = projects.map((project) => localizeProject(project, language));
-  const filtered = localizedProjects.filter((project) => categoryKey === "categoryAll" || project.category === selectedCategory);
+  const selectedCategory = projects.find((project) => project.category === categoryKey);
+  const selectedCategoryLabel = selectedCategory
+    ? localizeProject(selectedCategory, language).category
+    : undefined;
+  const categories = [
+    { key: "all", label: t("categoryAll") },
+    ...Array.from(new Map(projects.map((project) => [
+      project.category,
+      localizeProject(project, language).category,
+    ])).entries()).map(([key, label]) => ({ key, label })),
+  ];
+  const filtered = localizedProjects.filter((project) => categoryKey === "all" || project.category === selectedCategoryLabel);
   return (
     <main className="page-shell content-page">
       <PageIntro eyebrow="THE WORKSHOP / 02" title={t("projects")} description={t("projectsPageDescription")} aside={<div className="intro-count"><strong>{String(projects.length).padStart(2, "0")}</strong><span>{t("practiceProjects")}</span></div>} />
@@ -698,6 +730,7 @@ function ProjectDetail({ project }: { project: Project }) {
 function SearchDialog({ onClose }: { onClose: () => void }) {
   const language = useLocale();
   const t = useT();
+  const { notes, projects } = useContent();
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -793,9 +826,33 @@ function NotFound() {
   );
 }
 
+function ContentStatus({
+  error,
+  onRetry,
+}: {
+  error?: Error;
+  onRetry?: () => void;
+}) {
+  const t = useT();
+  return (
+    <main className="page-shell content-state" role={error ? "alert" : "status"}>
+      <p>{error ? t("contentLoadError") : t("contentLoading")}</p>
+      {error && <p>{error.message}</p>}
+      {error && onRetry && <button className="button button-outline" type="button" onClick={onRetry}>{t("retry")}</button>}
+    </main>
+  );
+}
+
 export default function App() {
   const [pathname, setPathname] = useState(() => getAppPathname(window.location.pathname));
   const [searchOpen, setSearchOpen] = useState(false);
+  const [content, setContent] = useState<{ notes: Note[]; projects: Project[] }>({
+    notes: [],
+    projects: [],
+  });
+  const [contentLoading, setContentLoading] = useState(true);
+  const [contentError, setContentError] = useState<Error>();
+  const [contentRequest, setContentRequest] = useState(0);
   const [language, setLanguage] = useState<Language>(() =>
     window.localStorage.getItem("codeliter-language") === "en" ? "en" : "zh",
   );
@@ -816,6 +873,27 @@ export default function App() {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
   };
+
+  useEffect(() => {
+    let active = true;
+    setContentLoading(true);
+    setContentError(undefined);
+    loadPublicContent()
+      .then((loadedContent) => {
+        if (active) setContent(loadedContent);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setContentError(error instanceof Error ? error : new Error(String(error)));
+        }
+      })
+      .finally(() => {
+        if (active) setContentLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [contentRequest]);
 
   useEffect(() => {
     const handlePopState = () => setPathname(getAppPathname(window.location.pathname));
@@ -859,8 +937,8 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleShortcut);
   }, []);
 
-  const sourceNote = route.page === "note" ? notes.find((note) => note.slug === route.slug) : undefined;
-  const sourceProject = route.page === "project" ? projects.find((project) => project.slug === route.slug) : undefined;
+  const sourceNote = route.page === "note" ? content.notes.find((note) => note.slug === route.slug) : undefined;
+  const sourceProject = route.page === "project" ? content.projects.find((project) => project.slug === route.slug) : undefined;
   const activeNote = sourceNote ? localizeNote(sourceNote, language) : undefined;
   const activeProject = sourceProject ? localizeProject(sourceProject, language) : undefined;
 
@@ -886,28 +964,38 @@ export default function App() {
   return (
     <NavigationContext.Provider value={navigate}>
       <LocaleContext.Provider value={language}>
-        <div className="app">
-          <a className="skip-link" href="#main-content">{translate(language, "skipToMain")}</a>
-          <Header
-            pathname={pathname}
-            onSearch={() => setSearchOpen(true)}
-            language={language}
-            onLanguageChange={setLanguage}
-            resolvedTheme={resolvedTheme}
-            onThemeChange={setTheme}
-          />
-          <div id="main-content">
-            {route.page === "home" && <HomePage onSearch={() => setSearchOpen(true)} />}
-            {route.page === "notes" && <NotesPage onSearch={() => setSearchOpen(true)} />}
-            {route.page === "projects" && <ProjectsPage />}
-            {route.page === "about" && <AboutPage />}
-            {route.page === "note" && (activeNote ? <NoteDetail note={activeNote} /> : <NotFound />)}
-            {route.page === "project" && (activeProject ? <ProjectDetail project={activeProject} /> : <NotFound />)}
-            {route.page === "not-found" && <NotFound />}
+        <ContentContext.Provider value={content}>
+          <div className="app">
+            <a className="skip-link" href="#main-content">{translate(language, "skipToMain")}</a>
+            <Header
+              pathname={pathname}
+              onSearch={() => setSearchOpen(true)}
+              language={language}
+              onLanguageChange={setLanguage}
+              resolvedTheme={resolvedTheme}
+              onThemeChange={setTheme}
+            />
+            <div id="main-content">
+              {contentLoading ? (
+                <ContentStatus />
+              ) : contentError ? (
+                <ContentStatus error={contentError} onRetry={() => setContentRequest((attempt) => attempt + 1)} />
+              ) : (
+                <>
+                  {route.page === "home" && <HomePage onSearch={() => setSearchOpen(true)} />}
+                  {route.page === "notes" && <NotesPage onSearch={() => setSearchOpen(true)} />}
+                  {route.page === "projects" && <ProjectsPage />}
+                  {route.page === "about" && <AboutPage />}
+                  {route.page === "note" && (activeNote ? <NoteDetail note={activeNote} /> : <NotFound />)}
+                  {route.page === "project" && (activeProject ? <ProjectDetail project={activeProject} /> : <NotFound />)}
+                  {route.page === "not-found" && <NotFound />}
+                </>
+              )}
+            </div>
+            <Footer />
+            {searchOpen && !contentLoading && !contentError && <SearchDialog onClose={() => setSearchOpen(false)} />}
           </div>
-          <Footer />
-          {searchOpen && <SearchDialog onClose={() => setSearchOpen(false)} />}
-        </div>
+        </ContentContext.Provider>
       </LocaleContext.Provider>
     </NavigationContext.Provider>
   );

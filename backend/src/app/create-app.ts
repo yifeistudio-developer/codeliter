@@ -28,6 +28,7 @@ interface CreateAppOptions {
   projectRepository: ProjectRepository;
   adminAuthentication: AdminAuthentication;
   adminOrigin: string;
+  publicOrigin: string;
   secureCookies: boolean;
   trustProxy?: boolean;
   readinessProbe: ReadinessProbe;
@@ -41,7 +42,7 @@ export function createApp(options: CreateAppOptions) {
   });
   app.register(cookie);
   app.register(cors, {
-    origin: options.adminOrigin,
+    origin: [options.adminOrigin, options.publicOrigin],
     credentials: true,
   });
   app.register(rateLimit, { global: false });

@@ -33,10 +33,10 @@ npm run preview
 
 部署生产环境时：
 
-1. 将后端 `ADMIN_ORIGIN` 设置为管理台完整 origin（例如 `https://console.example.com`），后端 CORS 仅允许此 origin 并启用凭据。
-2. 生产环境的管理台和 API 都使用 HTTPS，并将 `VITE_API_BASE_URL` 配置为 API origin。
+1. 将后端 `ADMIN_ORIGIN` 设置为管理台完整 origin（生产环境为 `https://console.codeliter.me`），并将 `PUBLIC_ORIGIN` 设置为门户 origin（`https://codeliter.me`）。
+2. 生产环境的管理台和 API 都使用 HTTPS，并将 `VITE_API_BASE_URL` 配置为 `https://api.codeliter.me`。构建 workflow 默认使用此地址；如设置 GitHub Actions variable `CONSOLE_API_BASE_URL`，请保持该值一致。
 3. 当前会话 Cookie 使用 `SameSite=Strict`。建议将管理台和 API 部署在同一站点下的不同子域名（例如 `console.example.com` 与 `api.example.com`）；不同站点之间的 Cookie 策略不在当前后端配置支持范围内。
-4. 每个后端环境仅接受一个 `ADMIN_ORIGIN`；本地、预发布和生产环境应分别配置。
+4. 管理台/API 必须使用同站点域名，才能可靠发送 `SameSite=Strict` 会话 Cookie。Render 服务需要绑定 `api.codeliter.me` 并完成 DNS/TLS 配置。每个后端环境仅接受一个 `ADMIN_ORIGIN` 和一个 `PUBLIC_ORIGIN`；本地、预发布和生产环境应分别配置。
 
 ## 当前 API 能力边界
 

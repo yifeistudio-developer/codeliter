@@ -1321,6 +1321,20 @@ kbd {
   padding-bottom: 112px;
 }
 
+.content-state {
+  display: grid;
+  min-height: 55vh;
+  align-content: center;
+  justify-items: start;
+  gap: 12px;
+  padding-top: 64px;
+  padding-bottom: 64px;
+}
+
+.content-state p {
+  margin: 0;
+}
+
 .page-intro {
   display: flex;
   min-height: 206px;

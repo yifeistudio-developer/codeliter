@@ -8,10 +8,10 @@ test("admin session requests include cookies and use the configured API origin",
   const api = createAdminApi("https://api.example.test", async (input, init) => {
     requestUrl = String(input);
     requestInit = init;
-    return Response.json({ authenticated: true });
+    return Response.json({ code: 200, data: { authenticated: true }, trace_id: "req-1" });
   });
 
-  await api.login("admin@example.test", "secret");
+  assert.deepEqual(await api.login("admin@example.test", "secret"), { authenticated: true });
 
   assert.equal(requestUrl, "https://api.example.test/api/v1/admin/session");
   assert.equal(requestInit?.credentials, "include");
@@ -27,7 +27,7 @@ test("admin session requests include cookies and use the configured API origin",
 test("admin API errors retain the HTTP status and backend error code", async () => {
   const api = createAdminApi("https://api.example.test", async () =>
     Response.json(
-      { error: { code: "INVALID_CREDENTIALS", message: "Invalid credentials" } },
+      { code: 1031, msg: "Invalid credentials", trace_id: "req-1" },
       { status: 401 },
     ),
   );
@@ -35,10 +35,30 @@ test("admin API errors retain the HTTP status and backend error code", async () 
   await assert.rejects(api.getSession(), (error: unknown) => {
     assert.ok(error instanceof AdminApiError);
     assert.equal(error.status, 401);
-    assert.equal(error.code, "INVALID_CREDENTIALS");
+    assert.equal(error.code, "1031");
     assert.equal(error.message, "Invalid credentials");
     return true;
   });
+});
+
+test("admin API unwraps successful create responses with HTTP 201", async () => {
+  const created = { slug: "first-note", title: "First note" };
+  const api = createAdminApi("https://api.example.test", async () =>
+    Response.json(
+      { code: 201, data: created, trace_id: "req-1" },
+      { status: 201 },
+    ),
+  );
+
+  assert.deepEqual(
+    await api.createNote({
+      slug: "first-note",
+      title: "First note",
+      summary: "Summary",
+      bodyMarkdown: "Body",
+    }),
+    created,
+  );
 });
 
 test("admin content lists continue fetching while a page is full", async () => {
@@ -48,9 +68,13 @@ test("admin content lists continue fetching while a page is full", async () => {
     requestedPages.push(url.searchParams.get("index") ?? "");
     const pageIndex = Number(url.searchParams.get("index"));
     return Response.json({
-      index: pageIndex,
-      size: 100,
-      items: pageIndex === 1 ? Array.from({ length: 100 }, (_, index) => ({ index })) : [],
+      code: 200,
+      data: {
+        index: pageIndex,
+        size: 100,
+        items: pageIndex === 1 ? Array.from({ length: 100 }, (_, index) => ({ index })) : [],
+      },
+      trace_id: "req-1",
     });
   });
 

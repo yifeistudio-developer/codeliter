@@ -5,6 +5,7 @@ export interface AppConfig {
   port: number;
   mongodb: ReturnType<typeof loadMongoConnectionConfig>;
   adminOrigin: string;
+  publicOrigin: string;
   adminEmail: string;
   adminPasswordHash: string;
   trustProxy: boolean;
@@ -21,6 +22,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const adminEmail = env.ADMIN_EMAIL?.trim().toLowerCase();
   const adminPasswordHash = env.ADMIN_PASSWORD_HASH?.trim();
   const adminOrigin = env.ADMIN_ORIGIN?.trim() || "http://localhost:5173";
+  const publicOrigin = env.PUBLIC_ORIGIN?.trim() || adminOrigin;
   const trustProxyValue = env.TRUST_PROXY?.trim().toLowerCase() || "false";
 
   if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
@@ -37,16 +39,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error("TRUST_PROXY must be either true or false");
   }
 
-  const origin = new URL(adminOrigin);
-  if (!["http:", "https:"].includes(origin.protocol) || origin.origin !== adminOrigin) {
-    throw new Error("ADMIN_ORIGIN must be an HTTP(S) origin without a path");
+  const configuredOrigins: [string, string][] = [
+    ["ADMIN_ORIGIN", adminOrigin],
+    ["PUBLIC_ORIGIN", publicOrigin],
+  ];
+  for (const [name, value] of configuredOrigins) {
+    const origin = new URL(value);
+    if (!["http:", "https:"].includes(origin.protocol) || origin.origin !== value) {
+      throw new Error(`${name} must be an HTTP(S) origin without a path`);
+    }
   }
 
   return {
-    host: env.HOST?.trim() || "127.0.0.1",
+    host: env.HOST?.trim() || "0.0.0.0",
     port,
     mongodb,
     adminOrigin,
+    publicOrigin,
     adminEmail,
     adminPasswordHash,
     trustProxy: trustProxyValue === "true",

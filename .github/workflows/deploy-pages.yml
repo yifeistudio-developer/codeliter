@@ -39,6 +39,7 @@ jobs:
         run: npm run build
         env:
           VITE_BASE_PATH: "/"
+          VITE_API_BASE_URL: https://codeliter.onrender.com
       - name: Add SPA route fallback
         run: cp dist/index.html dist/404.html
       - name: Upload Pages artifact

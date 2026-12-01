@@ -154,11 +154,34 @@ function createTestApp(options: {
     projectRepository,
     adminAuthentication,
     adminOrigin: "http://localhost:5173",
+    publicOrigin: "https://codeliter.me",
     secureCookies: false,
     readinessProbe: { isReady: options.readinessProbe ?? (async () => true) },
     logger: false,
   });
 }
+
+test("public origin is allowed for cross-origin public API requests", async () => {
+  const app = createTestApp();
+  const response = await app.inject({
+    method: "GET",
+    url: "/api/v1/notes",
+    headers: { origin: "https://codeliter.me" },
+  });
+  const blockedResponse = await app.inject({
+    method: "GET",
+    url: "/api/v1/notes",
+    headers: { origin: "https://attacker.example" },
+  });
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(
+    response.headers["access-control-allow-origin"],
+    "https://codeliter.me",
+  );
+  assert.equal(blockedResponse.headers["access-control-allow-origin"], undefined);
+  await app.close();
+});
 
 test("health endpoints report liveness and readiness", async () => {
   const app = createTestApp();

@@ -98,6 +98,22 @@ export function createAdminApi(apiBaseUrl: string, fetcher: typeof fetch = fetch
     });
     const payload: unknown = await response.json();
 
+    if (isRecord(payload) && typeof payload.code === "number") {
+      if (
+        !response.ok ||
+        payload.code < 200 ||
+        payload.code >= 300 ||
+        !("data" in payload)
+      ) {
+        const message =
+          typeof payload.msg === "string"
+            ? payload.msg
+            : `API 请求失败（HTTP ${response.status}）`;
+        throw new AdminApiError(message, response.status, String(payload.code));
+      }
+      return payload.data as T;
+    }
+
     if (!response.ok) {
       const error = isRecord(payload) && isRecord(payload.error) ? payload.error : undefined;
       const message = typeof error?.message === "string" ? error.message : `API 请求失败（HTTP ${response.status}）`;
