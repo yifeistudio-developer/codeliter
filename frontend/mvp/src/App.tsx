@@ -843,6 +843,131 @@ function ContentStatus({
   );
 }
 
+function SkeletonNoteRow() {
+  return (
+    <div className="skeleton-row">
+      <span className="sk sk-index" />
+      <div className="skeleton-row-main">
+        <span className="sk sk-eyebrow" />
+        <span className="sk sk-row-title" />
+        <span className="sk sk-line short" />
+      </div>
+      <span className="sk sk-pill" />
+    </div>
+  );
+}
+
+function SkeletonList({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="skeleton-list">
+      {Array.from({ length: rows }, (_, index) => <SkeletonNoteRow key={index} />)}
+    </div>
+  );
+}
+
+function SkeletonIntro({ withCount = true }: { withCount?: boolean }) {
+  return (
+    <div className="skeleton-intro">
+      <div className="skeleton-intro-copy">
+        <span className="sk sk-eyebrow" />
+        <span className="sk sk-heading" />
+        <span className="sk sk-line short" />
+      </div>
+      {withCount && <span className="sk sk-count" />}
+    </div>
+  );
+}
+
+function SkeletonToolbar() {
+  return (
+    <div className="skeleton-toolbar">
+      <div className="skeleton-chips">
+        {[68, 54, 80, 58].map((width) => <span className="sk sk-chip" key={width} style={{ width }} />)}
+      </div>
+      <span className="sk sk-search" />
+    </div>
+  );
+}
+
+function LoadingScreen({ page }: { page: Route["page"] }) {
+  const t = useT();
+  return (
+    <main className="page-shell loading-page" role="status" aria-busy="true" aria-live="polite">
+      <span className="visually-hidden">{t("contentLoading")}</span>
+      <div className="loading-head" aria-hidden="true">
+        <span className="loading-mark"><BrandMark /></span>
+        <span className="loading-title">{t("contentLoading")}</span>
+        <span className="loading-rail"><i /></span>
+      </div>
+      <div className="loading-skeleton" aria-hidden="true">
+        {page === "home" && (
+          <>
+            <div className="skeleton-hero">
+              <div className="skeleton-hero-copy">
+                <span className="sk sk-eyebrow" />
+                <span className="sk sk-display" />
+                <span className="sk sk-display is-short" />
+                <span className="sk sk-line" />
+                <span className="sk sk-line short" />
+                <span className="sk sk-button" />
+              </div>
+              <span className="sk sk-visual" />
+            </div>
+            <SkeletonList />
+          </>
+        )}
+        {(page === "notes" || page === "projects") && (
+          <div className="skeleton-flow">
+            <SkeletonIntro />
+            <SkeletonToolbar />
+            {page === "notes" ? (
+              <SkeletonList />
+            ) : (
+              <div className="skeleton-grid">
+                {[0, 1].map((index) => (
+                  <div className="skeleton-card" key={index}>
+                    <span className="sk sk-card-art" />
+                    <div className="skeleton-card-body">
+                      <span className="sk sk-row-title" />
+                      <span className="sk sk-line" />
+                      <span className="sk sk-line short" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {(page === "note" || page === "project") && (
+          <div className="skeleton-detail">
+            <div className="skeleton-meta">
+              <span className="sk sk-eyebrow" />
+              <span className="sk sk-eyebrow is-short" />
+            </div>
+            <span className="sk sk-display" />
+            <span className="sk sk-line" />
+            <span className="sk sk-line short" />
+            <div className="skeleton-paragraphs">
+              {[94, 100, 86, 97, 62].map((width, index) => <span className="sk sk-line" key={index} style={{ width: `${width}%` }} />)}
+            </div>
+          </div>
+        )}
+        {page === "about" && (
+          <>
+            <SkeletonIntro withCount={false} />
+            <div className="skeleton-about">
+              <span className="sk sk-profile" />
+              <div className="skeleton-paragraphs">
+                {[88, 100, 92, 74].map((width, index) => <span className="sk sk-line" key={index} style={{ width: `${width}%` }} />)}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
 export default function App() {
   const [pathname, setPathname] = useState(() => getAppPathname(window.location.pathname));
   const [searchOpen, setSearchOpen] = useState(false);
@@ -961,6 +1086,24 @@ export default function App() {
     );
   }, [activeNote, activeProject, language, route.page]);
 
+  const needsContent =
+    route.page === "home" ||
+    route.page === "notes" ||
+    route.page === "projects" ||
+    route.page === "note" ||
+    route.page === "project";
+  const pageContent = (
+    <>
+      {route.page === "home" && <HomePage onSearch={() => setSearchOpen(true)} />}
+      {route.page === "notes" && <NotesPage onSearch={() => setSearchOpen(true)} />}
+      {route.page === "projects" && <ProjectsPage />}
+      {route.page === "about" && <AboutPage />}
+      {route.page === "note" && (activeNote ? <NoteDetail note={activeNote} /> : <NotFound />)}
+      {route.page === "project" && (activeProject ? <ProjectDetail project={activeProject} /> : <NotFound />)}
+      {route.page === "not-found" && <NotFound />}
+    </>
+  );
+
   return (
     <NavigationContext.Provider value={navigate}>
       <LocaleContext.Provider value={language}>
@@ -976,20 +1119,12 @@ export default function App() {
               onThemeChange={setTheme}
             />
             <div id="main-content">
-              {contentLoading ? (
-                <ContentStatus />
-              ) : contentError ? (
+              {needsContent && contentLoading ? (
+                <LoadingScreen page={route.page} />
+              ) : needsContent && contentError ? (
                 <ContentStatus error={contentError} onRetry={() => setContentRequest((attempt) => attempt + 1)} />
               ) : (
-                <>
-                  {route.page === "home" && <HomePage onSearch={() => setSearchOpen(true)} />}
-                  {route.page === "notes" && <NotesPage onSearch={() => setSearchOpen(true)} />}
-                  {route.page === "projects" && <ProjectsPage />}
-                  {route.page === "about" && <AboutPage />}
-                  {route.page === "note" && (activeNote ? <NoteDetail note={activeNote} /> : <NotFound />)}
-                  {route.page === "project" && (activeProject ? <ProjectDetail project={activeProject} /> : <NotFound />)}
-                  {route.page === "not-found" && <NotFound />}
-                </>
+                pageContent
               )}
             </div>
             <Footer />
