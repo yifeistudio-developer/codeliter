@@ -36,6 +36,23 @@ export interface AdminProject {
   deletedAt: string | null;
 }
 
+export interface AdminCategory {
+  id: string;
+  name: string;
+  slug: string;
+  parentId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminTag {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AdminPage<T> {
   items: T[];
   index: number;
@@ -47,6 +64,8 @@ export interface NoteInput {
   title: string;
   summary: string;
   bodyMarkdown: string;
+  categoryId?: string | null;
+  tagIds?: string[];
 }
 
 export interface ProjectInput {
@@ -57,8 +76,14 @@ export interface ProjectInput {
   projectStatus: string;
   techStack: string[];
   highlights: string[];
+  categoryId?: string | null;
   repositoryUrl?: string | null;
   demoUrl?: string | null;
+}
+
+export interface TaxonomyInput {
+  name: string;
+  slug: string;
 }
 
 export class AdminApiError extends Error {
@@ -141,6 +166,26 @@ export function createAdminApi(apiBaseUrl: string, fetcher: typeof fetch = fetch
     logout: () => request<Record<string, never>>("/session", { method: "DELETE" }),
     listNotes: () => getAllPages<AdminNote>("/notes"),
     listProjects: () => getAllPages<AdminProject>("/projects"),
+    listCategories: () => getAllPages<AdminCategory>("/categories"),
+    listTags: () => getAllPages<AdminTag>("/tags"),
+    createCategory: (input: TaxonomyInput) => request<AdminCategory>("/categories", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+    updateCategory: (id: string, input: TaxonomyInput) => request<AdminCategory>(`/categories/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+    deleteCategory: (id: string) => request<Record<string, never>>(`/categories/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    createTag: (input: TaxonomyInput) => request<AdminTag>("/tags", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+    updateTag: (id: string, input: TaxonomyInput) => request<AdminTag>(`/tags/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+    deleteTag: (id: string) => request<Record<string, never>>(`/tags/${encodeURIComponent(id)}`, { method: "DELETE" }),
     createNote: (input: NoteInput) => request<AdminNote>("/notes", {
       method: "POST",
       body: JSON.stringify(input),

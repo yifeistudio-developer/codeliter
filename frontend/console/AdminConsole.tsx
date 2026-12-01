@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import {
   AdminApiError,
   createAdminApi,
+  type AdminCategory,
   type AdminNote,
   type AdminProject,
+  type AdminTag,
   type NoteInput,
   type ProjectInput,
+  type TaxonomyInput,
 } from "./src/api";
 import { BrandMark } from "../shared/components/BrandMark";
 import "./console.css";
@@ -19,6 +22,8 @@ type ContentItem = {
   title: string;
   kind: ContentKind;
   category: string;
+  categoryId: string | null;
+  tagIds: string[];
   status: ContentStatus;
   updatedAt: string;
   summary: string;
@@ -109,14 +114,22 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   );
 }
 
-function toContentItems(notes: AdminNote[], projects: AdminProject[]): ContentItem[] {
+function toContentItems(
+  notes: AdminNote[],
+  projects: AdminProject[],
+  categories: AdminCategory[],
+): ContentItem[] {
+  const categoryName = (id: string | null) =>
+    categories.find((category) => category.id === id)?.name ?? (id ? "未知分类" : "未分类");
   return [
     ...notes.map((note) => ({
       id: `note-${note.slug}`,
       slug: note.slug,
       title: note.title,
       kind: "文章" as const,
-      category: note.categoryId ? "已关联分类" : "未分类",
+      category: categoryName(note.categoryId),
+      categoryId: note.categoryId,
+      tagIds: note.tagIds,
       status: note.status === "published" ? "已发布" as const : "草稿" as const,
       updatedAt: note.updatedAt,
       summary: note.summary,
@@ -127,7 +140,9 @@ function toContentItems(notes: AdminNote[], projects: AdminProject[]): ContentIt
       slug: project.slug,
       title: project.name,
       kind: "项目" as const,
-      category: project.categoryId ? "已关联分类" : "未分类",
+      category: categoryName(project.categoryId),
+      categoryId: project.categoryId,
+      tagIds: [],
       status: project.status === "published" ? "已发布" as const : "草稿" as const,
       updatedAt: project.updatedAt,
       summary: project.summary,
@@ -422,25 +437,139 @@ function Dashboard({
   );
 }
 
-function CategoryManager({ items }: { items: ContentItem[] }) {
-  const notes = items.filter((item) => item.kind === "文章").length;
-  const projects = items.filter((item) => item.kind === "项目").length;
-  const linked = items.filter((item) => item.category === "已关联分类").length;
+function TaxonomyEditor({
+  entry,
+  busy,
+  onCancel,
+  onSave,
+}: {
+  entry: { kind: "category" | "tag"; id?: string; name: string; slug: string };
+  busy: boolean;
+  onCancel: () => void;
+  onSave: (input: TaxonomyInput) => Promise<void>;
+}) {
+  const [name, setName] = useState(entry.name);
+  const [slug, setSlug] = useState(entry.slug);
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    try {
+      await onSave({ name: name.trim(), slug: slug.trim() });
+    } catch (saveError) {
+      setError(errorMessage(saveError));
+    }
+  }
 
   return (
-    <section className="console-panel console-category-panel">
-      <div className="console-panel-heading">
-        <div><span className="console-eyebrow">内容结构</span><h3>分类与标签</h3></div>
-        <span className="console-count-label">{items.length} 条内容</span>
-      </div>
-      <div className="console-category-metrics">
-        <div><strong>{notes}</strong><span>篇文章</span></div>
-        <div><strong>{projects}</strong><span>个项目</span></div>
-        <div><strong>{linked}</strong><span>已关联分类</span></div>
-        <div><strong>{Math.max(items.length - linked, 0)}</strong><span>待归类</span></div>
-      </div>
-      <div className="console-inline-note"><span className="console-note-dot" />当前后端尚未提供分类与标签管理 API；这里只展示现有内容的统计，不会提交未支持的修改。</div>
-    </section>
+    <div className="console-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
+      <section className="console-modal console-taxonomy-modal" role="dialog" aria-modal="true" aria-labelledby="taxonomy-modal-title">
+        <div className="console-modal-heading">
+          <div><span className="console-eyebrow">内容结构 / {entry.kind === "category" ? "分类" : "标签"}</span><h2 id="taxonomy-modal-title">{entry.id ? "编辑" : "新建"}{entry.kind === "category" ? "分类" : "标签"}</h2></div>
+          <button className="console-icon-button" type="button" aria-label="关闭" onClick={onCancel}><Icon name="close" /></button>
+        </div>
+        <form onSubmit={submit}>
+          <div className="console-form-body">
+            <label className="console-field"><span>名称</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required autoFocus /></label>
+            <label className="console-field">
+              <span>Slug</span>
+              <input value={slug} onChange={(event) => setSlug(event.target.value)} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" title="仅使用小写字母、数字和连字符" maxLength={120} required />
+              <small className="console-field-hint">仅限小写字母、数字与连字符；用于内容筛选和稳定标识。</small>
+            </label>
+          </div>
+          {error && <p className="console-form-error" role="alert">{error}</p>}
+          <div className="console-modal-actions">
+            <button className="console-button console-button-quiet" type="button" onClick={onCancel}>取消</button>
+            <button className="console-button console-button-primary" type="submit" disabled={busy}>{busy ? "正在保存…" : "保存"} <Icon name="arrow" size={15} /></button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+function CategoryManager({
+  items,
+  categories,
+  tags,
+  loading,
+  onSave,
+  onDelete,
+}: {
+  items: ContentItem[];
+  categories: AdminCategory[];
+  tags: AdminTag[];
+  loading: boolean;
+  onSave: (kind: "category" | "tag", id: string | undefined, input: TaxonomyInput) => Promise<void>;
+  onDelete: (kind: "category" | "tag", id: string) => Promise<void>;
+}) {
+  const notes = items.filter((item) => item.kind === "文章").length;
+  const projects = items.filter((item) => item.kind === "项目").length;
+  const linked = items.filter((item) => item.categoryId !== null).length;
+  const [editing, setEditing] = useState<{ kind: "category" | "tag"; id?: string; name: string; slug: string }>();
+  const [saving, setSaving] = useState(false);
+
+  async function saveTaxonomy(input: TaxonomyInput) {
+    if (!editing) return;
+    setSaving(true);
+    try {
+      await onSave(editing.kind, editing.id, input);
+      setEditing(undefined);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeTaxonomy(kind: "category" | "tag", id: string, name: string) {
+    if (!window.confirm(`确定删除${kind === "category" ? "分类" : "标签"}「${name}」？如果仍被内容使用，后端会拒绝删除。`)) return;
+    await onDelete(kind, id);
+  }
+
+  return (
+    <>
+      <section className="console-panel console-category-panel">
+        <div className="console-panel-heading">
+          <div><span className="console-eyebrow">内容结构</span><h3>分类与标签</h3></div>
+          <span className="console-count-label">{items.length} 条内容</span>
+        </div>
+        <div className="console-category-metrics">
+          <div><strong>{notes}</strong><span>篇文章</span></div>
+          <div><strong>{projects}</strong><span>个项目</span></div>
+          <div><strong>{linked}</strong><span>已关联分类</span></div>
+          <div><strong>{categories.length}</strong><span>个分类</span></div>
+        </div>
+        {loading ? <TableSkeleton rows={3} /> : (
+          <div className="console-taxonomy-grid">
+            {([
+              { kind: "category" as const, label: "分类", entries: categories, usages: (id: string) => items.filter((item) => item.categoryId === id).length },
+              { kind: "tag" as const, label: "标签", entries: tags, usages: (id: string) => items.filter((item) => item.tagIds.includes(id)).length },
+            ]).map(({ kind, label, entries, usages }) => (
+              <section className="console-taxonomy-section" key={kind}>
+                <div className="console-taxonomy-heading">
+                  <div><h4>{label}</h4><span>{entries.length} 个</span></div>
+                  <button className="console-button console-button-quiet" type="button" onClick={() => setEditing({ kind, name: "", slug: "" })}><Icon name="plus" size={15} />新建{label}</button>
+                </div>
+                {entries.length === 0 ? <div className="console-taxonomy-empty">还没有{label}，新建一个开始整理内容。</div> : (
+                  <div className="console-taxonomy-list">
+                    {entries.map((entry) => (
+                      <div className="console-taxonomy-row" key={entry.id}>
+                        <div><strong>{entry.name}</strong><code>{entry.slug}</code><small>{usages(entry.id)} 条内容</small></div>
+                        <div className="console-taxonomy-actions">
+                          <button className="console-row-action" type="button" onClick={() => setEditing({ kind, id: entry.id, name: entry.name, slug: entry.slug })}>编辑</button>
+                          <button className="console-row-action is-danger" type="button" onClick={() => void removeTaxonomy(kind, entry.id, entry.name)}>删除</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
+        )}
+      </section>
+      {editing && <TaxonomyEditor entry={editing} busy={saving} onCancel={() => setEditing(undefined)} onSave={saveTaxonomy} />}
+    </>
   );
 }
 
@@ -542,6 +671,8 @@ function ContentEditor({
   item,
   busy,
   error,
+  categories,
+  tags,
   onCancel,
   onSave,
 }: {
@@ -549,6 +680,8 @@ function ContentEditor({
   item?: ContentItem;
   busy: boolean;
   error: string;
+  categories: AdminCategory[];
+  tags: AdminTag[];
   onCancel: () => void;
   onSave: (submission: EditorSubmission) => Promise<void>;
 }) {
@@ -563,6 +696,8 @@ function ContentEditor({
   const [highlights, setHighlights] = useState(item?.highlights?.join("\n") ?? "");
   const [repositoryUrl, setRepositoryUrl] = useState(item?.repositoryUrl ?? "");
   const [demoUrl, setDemoUrl] = useState(item?.demoUrl ?? "");
+  const [categoryId, setCategoryId] = useState(item?.categoryId ?? "");
+  const [tagIds, setTagIds] = useState(item?.tagIds ?? []);
   const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => titleRef.current?.focus(), []);
@@ -575,7 +710,14 @@ function ContentEditor({
     if (kind === "文章") {
       void onSave({
         kind,
-        values: { slug: cleanSlug, title: cleanTitle, summary: cleanSummary, bodyMarkdown: bodyMarkdown.trim() },
+        values: {
+          slug: cleanSlug,
+          title: cleanTitle,
+          summary: cleanSummary,
+          bodyMarkdown: bodyMarkdown.trim(),
+          categoryId: categoryId || null,
+          tagIds,
+        },
       });
       return;
     }
@@ -589,6 +731,7 @@ function ContentEditor({
         projectStatus: projectStatus.trim(),
         techStack: techStack.split(",").map((value) => value.trim()).filter(Boolean),
         highlights: highlights.split("\n").map((value) => value.trim()).filter(Boolean),
+        categoryId: categoryId || null,
         repositoryUrl: repositoryUrl.trim() || null,
         demoUrl: demoUrl.trim() || null,
       },
@@ -628,6 +771,22 @@ function ContentEditor({
               <textarea value={summary} onChange={(event) => setSummary(event.target.value)} rows={2} maxLength={500} required />
               <small className="console-field-hint console-field-meta"><span>用于列表与站点的简介</span><span>{summary.length}/500</span></small>
             </label>
+            <label className="console-field">
+              <span>分类</span>
+              <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+                <option value="">未分类</option>
+                {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+              </select>
+            </label>
+            {kind === "文章" && (
+              <label className="console-field">
+                <span>标签</span>
+                <select multiple value={tagIds} onChange={(event) => setTagIds(Array.from(event.currentTarget.selectedOptions, (option) => option.value))} size={Math.min(Math.max(tags.length, 2), 5)}>
+                  {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+                </select>
+                <small className="console-field-hint">按住 Ctrl（Windows/Linux）或 Command（Mac）可多选。</small>
+              </label>
+            )}
             {kind === "文章" ? (
               <label className="console-field">
                 <span>Markdown 正文</span>
@@ -702,6 +861,8 @@ export default function AdminConsole({
 }) {
   const [section, setSection] = useState<Section>("overview");
   const [items, setItems] = useState<ContentItem[]>([]);
+  const [categories, setCategories] = useState<AdminCategory[]>([]);
+  const [tags, setTags] = useState<AdminTag[]>([]);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"全部" | ContentStatus>("全部");
   const [createOpen, setCreateOpen] = useState(false);
@@ -773,9 +934,12 @@ export default function AdminConsole({
     let active = true;
     setLoadingItems(true);
     setLoadError("");
-    Promise.all([api.listNotes(), api.listProjects()])
-      .then(([notes, projects]) => {
-        if (active) setItems(toContentItems(notes, projects));
+    Promise.all([api.listNotes(), api.listProjects(), api.listCategories(), api.listTags()])
+      .then(([notes, projects, loadedCategories, loadedTags]) => {
+        if (!active) return;
+        setCategories(loadedCategories);
+        setTags(loadedTags);
+        setItems(toContentItems(notes, projects, loadedCategories));
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -834,6 +998,8 @@ export default function AdminConsole({
             title: submission.values.title,
             summary: submission.values.summary,
             bodyMarkdown: submission.values.bodyMarkdown,
+            categoryId: submission.values.categoryId,
+            tagIds: submission.values.tagIds,
           });
         } else {
           await api.createNote(submission.values);
@@ -846,6 +1012,7 @@ export default function AdminConsole({
           projectStatus: submission.values.projectStatus,
           techStack: submission.values.techStack,
           highlights: submission.values.highlights,
+          categoryId: submission.values.categoryId,
           repositoryUrl: submission.values.repositoryUrl,
           demoUrl: submission.values.demoUrl,
         });
@@ -870,6 +1037,37 @@ export default function AdminConsole({
     try {
       await action();
       setNotice({ text: successMessage, tone: "success" });
+      setRefreshKey((key) => key + 1);
+    } catch (error) {
+      if (error instanceof AdminApiError && error.status === 401) setAuthenticated(false);
+      setNotice({ text: errorMessage(error), tone: "error" });
+    }
+  }
+
+  async function saveTaxonomy(kind: "category" | "tag", id: string | undefined, input: TaxonomyInput) {
+    try {
+      if (kind === "category") {
+        if (id) await api.updateCategory(id, input);
+        else await api.createCategory(input);
+      } else if (id) {
+        await api.updateTag(id, input);
+      } else {
+        await api.createTag(input);
+      }
+      setNotice({ text: `${kind === "category" ? "分类" : "标签"}已保存。`, tone: "success" });
+      setRefreshKey((key) => key + 1);
+    } catch (error) {
+      if (error instanceof AdminApiError && error.status === 401) setAuthenticated(false);
+      setNotice({ text: errorMessage(error), tone: "error" });
+      throw error;
+    }
+  }
+
+  async function deleteTaxonomy(kind: "category" | "tag", id: string) {
+    try {
+      if (kind === "category") await api.deleteCategory(id);
+      else await api.deleteTag(id);
+      setNotice({ text: `${kind === "category" ? "分类" : "标签"}已删除。`, tone: "success" });
       setRefreshKey((key) => key + 1);
     } catch (error) {
       if (error instanceof AdminApiError && error.status === 401) setAuthenticated(false);
@@ -1023,7 +1221,16 @@ export default function AdminConsole({
             </section>
           )}
 
-          {section === "categories" && <CategoryManager items={items} />}
+          {section === "categories" && (
+            <CategoryManager
+              items={items}
+              categories={categories}
+              tags={tags}
+              loading={loadingItems}
+              onSave={saveTaxonomy}
+              onDelete={deleteTaxonomy}
+            />
+          )}
           {section === "settings" && <SettingsPanel email={adminEmail} siteHome={siteHome} onLogout={() => void logout()} />}
         </main>
         <footer className="console-footer"><span>CodeLiter <i>·</i> 内容管理</span><span>用清晰的边界，写值得留下的内容。</span></footer>
@@ -1036,6 +1243,8 @@ export default function AdminConsole({
           item={editorItem}
           busy={editorBusy}
           error={editorError}
+          categories={categories}
+          tags={tags}
           onCancel={() => setCreateOpen(false)}
           onSave={submitContent}
         />

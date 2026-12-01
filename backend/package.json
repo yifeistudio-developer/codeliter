@@ -12,7 +12,8 @@
     "start": "node dist/server.js",
     "test": "tsx --test $(find src -type f -name '*.test.ts' -print)",
     "admin:hash-password": "tsx scripts/hash-admin-password.ts",
-    "db:migrate:content": "tsx scripts/migrations/001-create-content-indexes.ts"
+    "db:migrate:content": "tsx scripts/migrations/001-create-content-indexes.ts",
+    "db:migrate:taxonomy": "tsx scripts/migrations/002-create-taxonomy-indexes.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",

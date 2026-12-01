@@ -84,6 +84,41 @@ test("admin content lists continue fetching while a page is full", async () => {
   assert.deepEqual(requestedPages, ["1", "2"]);
 });
 
+test("admin API exposes paginated category and tag management requests", async () => {
+  const requests: { url: string; method: string }[] = [];
+  const api = createAdminApi("https://api.example.test", async (input, init) => {
+    const url = String(input);
+    requests.push({ url, method: init?.method ?? "GET" });
+    const data = new URL(url).search
+      ? { items: [], index: 1, size: 100 }
+      : {};
+    return Response.json({ code: 200, data });
+  });
+
+  await api.listCategories();
+  await api.createCategory({ name: "Backend", slug: "backend" });
+  await api.updateCategory("category-id", { name: "Server", slug: "server" });
+  await api.deleteCategory("category-id");
+  await api.listTags();
+  await api.createTag({ name: "TypeScript", slug: "typescript" });
+  await api.updateTag("tag-id", { name: "TS", slug: "ts" });
+  await api.deleteTag("tag-id");
+
+  assert.deepEqual(requests.map(({ url, method }) => {
+    const parsedUrl = new URL(url);
+    return [parsedUrl.pathname + parsedUrl.search, method];
+  }), [
+    ["/api/v1/admin/categories?index=1&size=100", "GET"],
+    ["/api/v1/admin/categories", "POST"],
+    ["/api/v1/admin/categories/category-id", "PATCH"],
+    ["/api/v1/admin/categories/category-id", "DELETE"],
+    ["/api/v1/admin/tags?index=1&size=100", "GET"],
+    ["/api/v1/admin/tags", "POST"],
+    ["/api/v1/admin/tags/tag-id", "PATCH"],
+    ["/api/v1/admin/tags/tag-id", "DELETE"],
+  ]);
+});
+
 test("admin API rejects missing or non-origin configuration", async () => {
   const missing = createAdminApi("");
   await assert.rejects(missing.getSession(), /VITE_API_BASE_URL/);

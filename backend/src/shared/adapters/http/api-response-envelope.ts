@@ -10,6 +10,8 @@ const businessErrorCodes: Record<string, number> = {
   INVALID_CREDENTIALS: 1031,
   NOTE_NOT_FOUND: 1032,
   PROJECT_NOT_FOUND: 1033,
+  CATEGORY_NOT_FOUND: 1034,
+  TAG_NOT_FOUND: 1035,
 };
 
 export function registerApiResponseEnvelope(app: FastifyInstance): void {

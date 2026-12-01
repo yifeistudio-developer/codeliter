@@ -6,6 +6,7 @@ import { MongoProjectRepository } from "./modules/projects/adapters/persistence/
 import { MongoAdminSessionRepository } from "./modules/auth/adapters/persistence/mongo-admin-session-repository.js";
 import { AdminAuthenticationService } from "./modules/auth/application/admin-authentication-service.js";
 import { NodeAdminCredentialCodec } from "./modules/auth/adapters/crypto/node-admin-credential-codec.js";
+import { MongoTaxonomyRepository } from "./modules/taxonomy/adapters/persistence/mongo-taxonomy-repository.js";
 
 async function start(): Promise<void> {
   const config = loadConfig();
@@ -22,6 +23,12 @@ async function start(): Promise<void> {
   const app = createApp({
     noteRepository: new MongoNoteRepository(database.collection("notes")),
     projectRepository: new MongoProjectRepository(
+      database.collection("projects"),
+    ),
+    taxonomyRepository: new MongoTaxonomyRepository(
+      database.collection("categories"),
+      database.collection("tags"),
+      database.collection("notes"),
       database.collection("projects"),
     ),
     adminAuthentication,

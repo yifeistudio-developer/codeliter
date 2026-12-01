@@ -2,7 +2,7 @@
 
 ## 目标与范围
 
-后端采用 Node.js + TypeScript + Fastify + MongoDB 的模块化单体，为门户公开查询和管理员内容维护提供基础。目录和依赖方向遵循六边形架构（Ports and Adapters）：业务规则位于内层，HTTP 与数据库是可替换的外部适配器。当前接入笔记/项目公开查询、管理员会话、笔记写入与发布状态管理、项目登记维护和系统健康检查；论坛和媒体上传仍属于后续阶段。
+后端采用 Node.js + TypeScript + Fastify + MongoDB 的模块化单体，为门户公开查询和管理员内容维护提供基础。目录和依赖方向遵循六边形架构（Ports and Adapters）：业务规则位于内层，HTTP 与数据库是可替换的外部适配器。当前接入笔记/项目公开查询、管理员会话、笔记写入与发布状态管理、项目登记维护、分类/标签维护和系统健康检查；论坛和媒体上传仍属于后续阶段。
 
 运行环境要求 Node.js 26.13.1 或更高版本。
 
@@ -42,6 +42,13 @@ backend/
 │   │   │   └── adapters/
 │   │   │       ├── http/
 │   │   │       └── persistence/
+│   ├── taxonomy/
+│   │   ├── domain/
+│   │   ├── application/
+│   │   ├── ports/
+│   │   └── adapters/
+│   │       ├── http/
+│   │       └── persistence/
 │   │   └── system/
 │   │       ├── application/check-readiness.ts
 │   │       ├── ports/readiness-probe.ts
@@ -90,7 +97,7 @@ MongoDB 连接在 `server.ts` 创建并注入。关闭 Fastify 服务时，连�
 
 - API 前缀为 `/api/v1`，使用 REST/JSON。
 - `/api/v1` 响应统一为 `{ code, data?, msg?, trace_id }`：成功时 `code` 是小于 1024 的 HTTP 状态码；失败时 `code` 是大于 1024 的业务错误码，HTTP 状态仍由响应状态行表示，`msg` 是错误提示；`trace_id` 为 Fastify 请求 ID。健康检查端点不使用此封装。
-- 业务错误码：1025 参数校验失败、1026 资源冲突、1027 服务器内部错误、1028 路由不存在、1029 来源不允许、1030 未认证、1031 登录凭据无效、1032 笔记不存在、1033 项目不存在。未映射的错误码按 `1024 + HTTP 状态码` 回退。
+- 业务错误码：1025 参数校验失败、1026 资源冲突、1027 服务器内部错误、1028 路由不存在、1029 来源不允许、1030 未认证、1031 登录凭据无效、1032 笔记不存在、1033 项目不存在、1034 分类不存在、1035 标签不存在。未映射的错误码按 `1024 + HTTP 状态码` 回退。
 - JSON 对象中值为 `null` 的属性会在响应序列化时省略；数组中的 `null` 元素保留。
 - `GET /api/v1/notes` 和 `GET /api/v1/projects` 使用 `index`、`size` 分页参数，`index` 从 1 开始，`size` 每页上限为 50；仅公开已发布内容。
 - 笔记和项目分页响应的 `data` 为 `{ index, size, items }`，`index` 为从 1 开始的当前页索引，`size` 为分页大小；不返回总数。
@@ -103,6 +110,7 @@ MongoDB 连接在 `server.ts` 创建并注入。关闭 Fastify 服务时，连�
 - `POST /api/v1/admin/session` 登录；`GET` 查询当前会话；`DELETE` 登出。
 - 笔记管理：`GET/POST /api/v1/admin/notes`、`GET/PATCH/DELETE /api/v1/admin/notes/:slug`、`POST /api/v1/admin/notes/:slug/publish`、`POST /api/v1/admin/notes/:slug/unpublish`；新建为草稿，slug 创建后不可编辑。
 - 项目管理：`GET/POST /api/v1/admin/projects`、`GET/PATCH/DELETE /api/v1/admin/projects/:slug`；登记后直接发布，slug 创建后不可编辑。
+- 分类与标签管理：分别通过 `/api/v1/admin/categories` 和 `/api/v1/admin/tags` 提供分页列表、详情、新建、编辑和删除；唯一 slug 由 MongoDB 唯一索引约束。正在被内容使用的分类/标签不可删除。
 - 管理写请求必须通过管理员会话校验和 `ADMIN_ORIGIN` 精确来源校验。
 - 管理登录按来源 IP 限流为 15 分钟最多 5 次；带凭据 CORS 仅允许 `ADMIN_ORIGIN`。
 - `GET /health/live` 检查进程是否存活；`GET /health/ready` 检查 MongoDB 是否可用。
@@ -116,6 +124,7 @@ MongoDB 连接在 `server.ts` 创建并注入。关闭 Fastify 服务时，连�
 - 笔记创建时默认为草稿，发布设置 `publishedAt`，撤销发布恢复为草稿；删除标记 `status: "deleted"`，不物理移除文档。
 - 项目登记时直接发布；删除采用同样的软删除标记。slug 通过唯一索引保证唯一，更新接口不修改 slug。
 - 笔记和项目列表按 `publishedAt`、`_id` 降序；搜索时优先按文本相关度排序。对应唯一、筛选、排序和文本索引由 `npm run db:migrate:content` 显式建立，应用启动不隐式修改数据库结构。
+- 分类和标签的唯一 slug、分类父级查询索引由 `npm run db:migrate:taxonomy` 显式建立。
 - `adminSessions` 保存随机会话令牌的 SHA-256 哈希和过期时间；唯一索引阻止令牌哈希重复，TTL 索引自动清理过期会话。
 - 迁移脚本必须可重复执行（幂等）；新增迁移按序号命名并在设计文档中说明回滚/兼容策略。
 - 公开查询始终在数据库过滤条件中限定已发布状态，不能只在 HTTP 层过滤草稿。

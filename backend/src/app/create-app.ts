@@ -17,6 +17,9 @@ import { ManageNotes } from "../modules/notes/application/manage-notes.js";
 import { registerAdminNoteRoutes } from "../modules/notes/adapters/http/admin-note-routes.js";
 import { ManageProjects } from "../modules/projects/application/manage-projects.js";
 import { registerAdminProjectRoutes } from "../modules/projects/adapters/http/admin-project-routes.js";
+import { ManageTaxonomy } from "../modules/taxonomy/application/manage-taxonomy.js";
+import { registerAdminTaxonomyRoutes } from "../modules/taxonomy/adapters/http/admin-taxonomy-routes.js";
+import type { TaxonomyRepository } from "../modules/taxonomy/ports/taxonomy-repository.js";
 import type { AdminAuthentication } from "../modules/auth/ports/admin-authentication.js";
 import { registerAdminSessionRoutes } from "../modules/auth/adapters/http/admin-session-routes.js";
 import { ADMIN_SESSION_COOKIE } from "../modules/auth/adapters/http/admin-session-routes.js";
@@ -26,6 +29,7 @@ import { registerApiResponseEnvelope } from "../shared/adapters/http/api-respons
 interface CreateAppOptions {
   noteRepository: NoteRepository;
   projectRepository: ProjectRepository;
+  taxonomyRepository: TaxonomyRepository;
   adminAuthentication: AdminAuthentication;
   adminOrigin: string;
   publicOrigin: string;
@@ -129,10 +133,13 @@ export function createApp(options: CreateAppOptions) {
       });
 
       adminApi.register(registerAdminNoteRoutes, {
-        manageNotes: new ManageNotes(options.noteRepository),
+        manageNotes: new ManageNotes(options.noteRepository, options.taxonomyRepository),
       });
       adminApi.register(registerAdminProjectRoutes, {
-        manageProjects: new ManageProjects(options.projectRepository),
+        manageProjects: new ManageProjects(options.projectRepository, options.taxonomyRepository),
+      });
+      adminApi.register(registerAdminTaxonomyRoutes, {
+        manageTaxonomy: new ManageTaxonomy(options.taxonomyRepository),
       });
     },
     { prefix: "/api/v1/admin" },

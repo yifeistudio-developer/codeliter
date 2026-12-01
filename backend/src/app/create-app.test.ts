@@ -22,6 +22,15 @@ import type {
   UpdateProjectInput,
 } from "../modules/projects/domain/admin-project.js";
 import type { AdminAuthentication } from "../modules/auth/ports/admin-authentication.js";
+import type {
+  AdminCategory,
+  AdminTag,
+  CreateCategoryInput,
+  CreateTagInput,
+  UpdateCategoryInput,
+  UpdateTagInput,
+} from "../modules/taxonomy/domain/taxonomy.js";
+import type { TaxonomyRepository } from "../modules/taxonomy/ports/taxonomy-repository.js";
 
 function createTestApp(options: {
   readinessProbe?: () => Promise<boolean>;
@@ -102,6 +111,59 @@ function createTestApp(options: {
       return slug === "note";
     },
   };
+  const category: AdminCategory = {
+    id: "507f1f77bcf86cd799439011",
+    name: "Backend",
+    slug: "backend",
+    parentId: null,
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+  };
+  const tag: AdminTag = {
+    id: "507f1f77bcf86cd799439012",
+    name: "TypeScript",
+    slug: "typescript",
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+  };
+  const taxonomyRepository: TaxonomyRepository = {
+    async categoryExists(id) {
+      return id === category.id;
+    },
+    async tagsExist(ids) {
+      return ids.every((id) => id === tag.id);
+    },
+    async findCategories(index, size) {
+      return { items: [category], index, size };
+    },
+    async findTags(index, size) {
+      return { items: [tag], index, size };
+    },
+    async findCategoryById(id) {
+      return id === category.id ? category : null;
+    },
+    async findTagById(id) {
+      return id === tag.id ? tag : null;
+    },
+    async createCategory(input: CreateCategoryInput) {
+      return { ...category, ...input, parentId: input.parentId ?? null };
+    },
+    async updateCategory(_id: string, input: UpdateCategoryInput) {
+      return { ...category, ...input, parentId: input.parentId ?? category.parentId };
+    },
+    async deleteCategory() {
+      return true;
+    },
+    async createTag(input: CreateTagInput) {
+      return { ...tag, ...input };
+    },
+    async updateTag(_id: string, input: UpdateTagInput) {
+      return { ...tag, ...input };
+    },
+    async deleteTag() {
+      return true;
+    },
+  };
   const projectRepository: ProjectRepository = {
     async findPublishedPage(query) {
       options.onProjectQuery?.(query);
@@ -152,6 +214,7 @@ function createTestApp(options: {
   return createApp({
     noteRepository,
     projectRepository,
+    taxonomyRepository,
     adminAuthentication,
     adminOrigin: "http://localhost:5173",
     publicOrigin: "https://codeliter.me",
@@ -404,6 +467,8 @@ test("admin can create, edit, publish, unpublish, and soft-delete notes", async 
       title: "Note",
       summary: "Summary",
       bodyMarkdown: "Content",
+      categoryId: "507f1f77bcf86cd799439011",
+      tagIds: ["507f1f77bcf86cd799439012"],
     },
   });
   const edited = await app.inject({
@@ -433,6 +498,8 @@ test("admin can create, edit, publish, unpublish, and soft-delete notes", async 
   assert.equal(created.statusCode, 201);
   assert.equal(created.json().code, 201);
   assert.equal(created.json().data.status, "draft");
+  assert.equal(created.json().data.categoryId, "507f1f77bcf86cd799439011");
+  assert.deepEqual(created.json().data.tagIds, ["507f1f77bcf86cd799439012"]);
   assert.equal("publishedAt" in created.json().data, false);
   assert.equal(edited.statusCode, 200);
   assert.equal(edited.json().data.title, "Edited note");
@@ -466,6 +533,7 @@ test("admin can register, edit, and soft-delete projects", async () => {
       projectStatus: "active",
       techStack: ["TypeScript"],
       highlights: ["API"],
+      categoryId: "507f1f77bcf86cd799439011",
     },
   });
   const edited = await app.inject({
@@ -484,10 +552,103 @@ test("admin can register, edit, and soft-delete projects", async () => {
   assert.deepEqual(projectsPage.json().data, { index: 2, size: 5, items: [] });
   assert.equal(created.statusCode, 201);
   assert.equal(created.json().data.status, "published");
+  assert.equal(created.json().data.categoryId, "507f1f77bcf86cd799439011");
   assert.equal(edited.statusCode, 200);
   assert.equal(edited.json().data.name, "Updated project");
   assert.equal(deleted.statusCode, 200);
   assert.deepEqual(deleted.json().data, {});
 
+  await app.close();
+});
+
+test("admin can manage categories and tags through authenticated taxonomy routes", async () => {
+  const app = createTestApp();
+  const headers = {
+    origin: "http://localhost:5173",
+    cookie: "codeliter_admin_session=test-session-token",
+  };
+  const categories = await app.inject({
+    url: "/api/v1/admin/categories?index=2&size=5",
+    headers,
+  });
+  const tags = await app.inject({ url: "/api/v1/admin/tags", headers });
+  const createdCategory = await app.inject({
+    method: "POST",
+    url: "/api/v1/admin/categories",
+    headers,
+    payload: { name: "Backend", slug: "backend" },
+  });
+  const editedCategory = await app.inject({
+    method: "PATCH",
+    url: "/api/v1/admin/categories/507f1f77bcf86cd799439011",
+    headers,
+    payload: { name: "Server" },
+  });
+  const createdTag = await app.inject({
+    method: "POST",
+    url: "/api/v1/admin/tags",
+    headers,
+    payload: { name: "TypeScript", slug: "typescript" },
+  });
+  const deletedCategory = await app.inject({
+    method: "DELETE",
+    url: "/api/v1/admin/categories/507f1f77bcf86cd799439011",
+    headers,
+  });
+  const deletedTag = await app.inject({
+    method: "DELETE",
+    url: "/api/v1/admin/tags/507f1f77bcf86cd799439012",
+    headers,
+  });
+  const missingCategory = await app.inject({
+    url: "/api/v1/admin/categories/507f1f77bcf86cd799439099",
+    headers,
+  });
+  const missingTag = await app.inject({
+    url: "/api/v1/admin/tags/507f1f77bcf86cd799439099",
+    headers,
+  });
+  const invalidSlug = await app.inject({
+    method: "POST",
+    url: "/api/v1/admin/tags",
+    headers,
+    payload: { name: "Invalid slug", slug: "Invalid slug" },
+  });
+
+  assert.equal(categories.statusCode, 200);
+  assert.equal(categories.json().data.index, 2);
+  assert.equal(categories.json().data.items[0].slug, "backend");
+  assert.equal(tags.statusCode, 200);
+  assert.equal(tags.json().data.items[0].slug, "typescript");
+  assert.equal(createdCategory.statusCode, 201);
+  assert.equal(createdCategory.json().data.name, "Backend");
+  assert.equal(editedCategory.statusCode, 200);
+  assert.equal(editedCategory.json().data.name, "Server");
+  assert.equal(createdTag.statusCode, 201);
+  assert.equal(createdTag.json().data.slug, "typescript");
+  assert.equal(deletedCategory.statusCode, 200);
+  assert.equal(deletedTag.statusCode, 200);
+  assert.equal(missingCategory.statusCode, 404);
+  assert.equal(missingCategory.json().code, 1034);
+  assert.equal(missingTag.statusCode, 404);
+  assert.equal(missingTag.json().code, 1035);
+  assert.equal(invalidSlug.statusCode, 400);
+  const invalidReference = await app.inject({
+    method: "POST",
+    url: "/api/v1/admin/notes",
+    headers,
+    payload: {
+      slug: "invalid-reference",
+      title: "Invalid reference",
+      summary: "Summary",
+      bodyMarkdown: "Content",
+      categoryId: "507f1f77bcf86cd799439013",
+    },
+  });
+  assert.equal(invalidReference.statusCode, 409);
+  assert.equal(invalidReference.json().code, 1026);
+
+  const unauthorized = await app.inject("/api/v1/admin/categories");
+  assert.equal(unauthorized.statusCode, 401);
   await app.close();
 });
