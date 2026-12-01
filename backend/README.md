@@ -44,12 +44,12 @@ npm start
 
 ## 部署到 Render
 
-仓库根目录的 GitHub Actions 工作流会在 `main` 分支的 `backend/` 变更通过测试和构建后触发 Render 部署。首次部署前：
+仓库根目录的 GitHub Actions 工作流会在 `main` 分支的 `backend/` 变更通过测试和构建后，调用 Render Deploy Hook 部署。首次部署前：
 
-1. 在 Render 创建连接此仓库 `main` 分支的 Web Service，选择 Docker runtime，Dockerfile 路径设为 `backend/Dockerfile`，Build Context 设为 `backend`。
-2. 关闭 Render 的 Auto-Deploy，避免绕过 GitHub Actions 的测试和构建步骤；Health Check Path 设为 `/health/ready`。
-3. 配置 `HOST=0.0.0.0`、`PORT=10000`、`TRUST_PROXY=true`，并添加 `MONGODB_URI`、`MONGODB_DB`、`ADMIN_ORIGIN`、`ADMIN_EMAIL` 和 `ADMIN_PASSWORD_HASH` 环境变量。敏感值只保存在 Render 环境配置中。MongoDB 必须允许 Render 服务连接；生产环境建议使用 TLS 连接。
-4. 为该服务创建 Deploy Hook，并将完整 hook URL 保存为仓库 GitHub Actions secret `RENDER_DEPLOY_HOOK_URL`。
+1. 在 Render 创建 Web Service，连接本仓库，Root Directory 设为 `backend`，使用 Dockerfile 部署；选择合适的 region 和实例计划。将 Auto-Deploy 关闭，避免与 Actions 重复部署。
+2. 在 Render 设置 `MONGODB_URI`、`MONGODB_DB`、`ADMIN_ORIGIN`、`ADMIN_EMAIL`、`ADMIN_PASSWORD_HASH` 和 `TRUST_PROXY=true`。MongoDB 必须允许 Render 服务连接；生产环境建议使用 TLS 连接。Render 提供的 `PORT` 会由服务读取。
+3. 将 Render 服务的 Health Check Path 设为 `/health/ready`。
+4. 在 Render 为该服务创建 Deploy Hook，并将完整 hook URL 保存为仓库 Actions secret `RENDER_DEPLOY_HOOK_URL`。
 5. 确认 MongoDB 内容索引已迁移。迁移是显式操作，不会在应用启动时自动执行；可在配置了生产数据库环境变量的安全环境中运行 `npm run db:migrate:content`。
 
-Render 会通过 HTTPS 暴露 API；`/health/ready` 会检查 MongoDB 连通性。
+Deploy Hook URL 和数据库/管理员配置不要提交到仓库。Docker 镜像会绑定 `0.0.0.0`，并排除本地环境文件；`/health/ready` 会检查 MongoDB 连通性。

@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM node:26.13.1-alpine AS runtime
 
-ENV NODE_ENV=production
+ENV NODE_ENV=production HOST=0.0.0.0
 WORKDIR /app
 
 COPY package.json package-lock.json ./
