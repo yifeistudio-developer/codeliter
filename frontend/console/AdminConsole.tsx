@@ -60,6 +60,7 @@ type IconName =
   | "close"
   | "clock"
   | "filter"
+  | "refresh"
   | "eye"
   | "chevron"
   | "sun"
@@ -82,6 +83,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     close: <><path d="m6 6 12 12M18 6 6 18" /></>,
     clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
     filter: <><path d="M4 6h16M7 12h10M10 18h4" /></>,
+    refresh: <><path d="M20 11a8 8 0 0 0-14.6-4.7L3 9" /><path d="M3 4v5h5" /><path d="M4 13a8 8 0 0 0 14.6 4.7L21 15" /><path d="M21 20v-5h-5" /></>,
     eye: <><path d="M2.5 12s3.2-6 9.5-6 9.5 6 9.5 6-3.2 6-9.5 6-9.5-6-9.5-6Z" /><circle cx="12" cy="12" r="2.5" /></>,
     chevron: <path d="m9 18 6-6-6-6" />,
     sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></>,
@@ -789,6 +791,15 @@ export default function AdminConsole({
     return () => { active = false; };
   }, [authenticated, refreshKey]);
 
+  const previousSection = useRef<Section>(section);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    if (previousSection.current === section) return;
+    previousSection.current = section;
+    if (section !== "settings") setRefreshKey((key) => key + 1);
+  }, [section, authenticated]);
+
   const visibleItems = useMemo(() => {
     const kind = section === "notes" ? "文章" : section === "projects" ? "项目" : null;
     return items.filter((item) => {
@@ -1003,6 +1014,9 @@ export default function AdminConsole({
                 <label className="console-search"><Icon name="search" size={17} /><span className="visually-hidden">搜索内容</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题或分类…" /></label>
                 <label className="console-filter"><Icon name="filter" size={15} /><span className="visually-hidden">筛选内容状态</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "全部" | ContentStatus)}><option>全部</option><option>已发布</option><option>草稿</option></select></label>
                 <span className="console-results-count">{loadingItems ? "加载中…" : `${visibleItems.length} 条内容`}</span>
+                <button className={`console-refresh${loadingItems ? " is-loading" : ""}`} type="button" onClick={() => setRefreshKey((key) => key + 1)} disabled={loadingItems}>
+                  <Icon name="refresh" size={15} /><span>{loadingItems ? "刷新中" : "刷新"}</span>
+                </button>
               </div>
               {loadingItems ? <TableSkeleton /> : <ContentTable items={visibleItems} onEdit={openEdit} onDelete={requestDelete} onTogglePublish={toggleNotePublish} />}
               <div className="console-list-footer"><span>数据来自管理 API</span><span>{loadingItems ? "加载中…" : `${visibleItems.length} 项`}</span></div>

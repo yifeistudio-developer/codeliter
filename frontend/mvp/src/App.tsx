@@ -110,7 +110,7 @@ function Icon({
   size = 18,
   strokeWidth = 1.7,
 }: {
-  name: "search" | "arrow" | "external" | "clock" | "calendar" | "close" | "github" | "menu" | "back" | "sun" | "moon" | "monitor" | "languages" | "home" | "note" | "projects" | "about";
+  name: "search" | "arrow" | "external" | "clock" | "calendar" | "close" | "github" | "menu" | "back" | "sun" | "moon" | "monitor" | "languages" | "home" | "note" | "projects" | "about" | "refresh";
   size?: number;
   strokeWidth?: number;
 }) {
@@ -143,6 +143,7 @@ function Icon({
     note: <><path d="M5.5 4h7.5l5 5v11.5H5.5z" /><path d="M13 4v5h5" /><path d="M9 13h6.5M9 16.5h4.5" /></>,
     projects: <path d="M4 7.5a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.6.8l.9 1.2a2 2 0 0 0 1.6.8H18a2 2 0 0 1 2 2v8.2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />,
     about: <><circle cx="12" cy="8" r="3.6" /><path d="M5.2 20.5a6.8 6.8 0 0 1 13.6 0" /></>,
+    refresh: <><path d="M20 11a8 8 0 0 0-14.6-4.7L3 9" /><path d="M3 4v5h5" /><path d="M4 13a8 8 0 0 0 14.6 4.7L21 15" /><path d="M21 20v-5h-5" /></>,
   };
   return <svg {...common}>{paths[name]}</svg>;
 }
@@ -489,6 +490,16 @@ function ContentSearch({ value, onChange, label }: { value: string; onChange: (v
   );
 }
 
+function RefreshButton({ onRefresh }: { onRefresh: () => void }) {
+  const t = useT();
+  return (
+    <button type="button" className="refresh-button" onClick={onRefresh} title={t("refresh")}>
+      <Icon name="refresh" size={15} />
+      <span>{t("refresh")}</span>
+    </button>
+  );
+}
+
 function FilterBar({
   categories,
   activeKey,
@@ -516,7 +527,7 @@ function FilterBar({
   );
 }
 
-function NotesPage({ onSearch }: { onSearch: () => void }) {
+function NotesPage({ onSearch, onRefresh }: { onSearch: () => void; onRefresh: () => void }) {
   const language = useLocale();
   const t = useT();
   const { notes } = useContent();
@@ -554,7 +565,10 @@ function NotesPage({ onSearch }: { onSearch: () => void }) {
       <PageIntro eyebrow="THE NOTEBOOK / 01" title={t("notes")} description={t("notesPageDescription")} aside={<div className="intro-count"><strong>{String(notes.length).padStart(2, "0")}</strong><span>{t("publishedNotes")}</span></div>} />
       <div className="listing-toolbar">
         <FilterBar categories={categories} activeKey={categoryKey} onChange={setCategoryKey} />
-        <ContentSearch value={query} onChange={setQuery} label={t("searchNotes")} />
+        <div className="listing-actions">
+          <ContentSearch value={query} onChange={setQuery} label={t("searchNotes")} />
+          <RefreshButton onRefresh={onRefresh} />
+        </div>
       </div>
       <div className="listing-summary" aria-live="polite">
         <span>{query || categoryKey !== "all" ? t("foundNotes", { count: filtered.length }) : t("noFilterNotes")}</span>
@@ -585,7 +599,7 @@ function NotesPage({ onSearch }: { onSearch: () => void }) {
   );
 }
 
-function ProjectsPage() {
+function ProjectsPage({ onRefresh }: { onRefresh: () => void }) {
   const language = useLocale();
   const t = useT();
   const { projects } = useContent();
@@ -608,7 +622,10 @@ function ProjectsPage() {
       <PageIntro eyebrow="THE WORKSHOP / 02" title={t("projects")} description={t("projectsPageDescription")} aside={<div className="intro-count"><strong>{String(projects.length).padStart(2, "0")}</strong><span>{t("practiceProjects")}</span></div>} />
       <div className="projects-toolbar">
         <FilterBar categories={categories} activeKey={categoryKey} onChange={setCategoryKey} />
-        <span className="project-count">{t("projectsCountShort", { count: filtered.length })}</span>
+        <div className="listing-actions">
+          <span className="project-count">{t("projectsCountShort", { count: filtered.length })}</span>
+          <RefreshButton onRefresh={onRefresh} />
+        </div>
       </div>
       <div className="project-grid project-grid-page">
         {filtered.map((project) => <ProjectCard key={project.slug} project={project} />)}
@@ -990,6 +1007,7 @@ export default function App() {
   );
   const resolvedTheme = theme === "system" ? systemTheme : theme;
   const route = parseRoute(pathname);
+  const refreshContent = () => setContentRequest((attempt) => attempt + 1);
   const navigate = (path: string) => {
     const url = new URL(withBasePath(path), window.location.origin);
     window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
@@ -1019,6 +1037,16 @@ export default function App() {
       active = false;
     };
   }, [contentRequest]);
+
+  const previousPage = useRef(route.page);
+
+  useEffect(() => {
+    if (previousPage.current === route.page) return;
+    previousPage.current = route.page;
+    if (route.page === "home" || route.page === "notes" || route.page === "projects") {
+      setContentRequest((attempt) => attempt + 1);
+    }
+  }, [route.page]);
 
   useEffect(() => {
     const handlePopState = () => setPathname(getAppPathname(window.location.pathname));
@@ -1095,8 +1123,8 @@ export default function App() {
   const pageContent = (
     <>
       {route.page === "home" && <HomePage onSearch={() => setSearchOpen(true)} />}
-      {route.page === "notes" && <NotesPage onSearch={() => setSearchOpen(true)} />}
-      {route.page === "projects" && <ProjectsPage />}
+      {route.page === "notes" && <NotesPage onSearch={() => setSearchOpen(true)} onRefresh={refreshContent} />}
+      {route.page === "projects" && <ProjectsPage onRefresh={refreshContent} />}
       {route.page === "about" && <AboutPage />}
       {route.page === "note" && (activeNote ? <NoteDetail note={activeNote} /> : <NotFound />)}
       {route.page === "project" && (activeProject ? <ProjectDetail project={activeProject} /> : <NotFound />)}
@@ -1122,7 +1150,7 @@ export default function App() {
               {needsContent && contentLoading ? (
                 <LoadingScreen page={route.page} />
               ) : needsContent && contentError ? (
-                <ContentStatus error={contentError} onRetry={() => setContentRequest((attempt) => attempt + 1)} />
+                <ContentStatus error={contentError} onRetry={refreshContent} />
               ) : (
                 pageContent
               )}

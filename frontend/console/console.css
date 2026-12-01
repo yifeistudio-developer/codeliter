@@ -1439,6 +1439,37 @@ html[data-theme="dark"] .console-login-page {
   white-space: nowrap;
 }
 
+.console-refresh {
+  display: inline-flex;
+  height: 40px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 13px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--c-radius-sm);
+  color: var(--c-muted);
+  background: var(--c-surface);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
+}
+
+.console-refresh:hover:not(:disabled) {
+  border-color: var(--c-border-strong);
+  color: var(--c-ink);
+  background: var(--c-hover);
+}
+
+.console-refresh:disabled {
+  cursor: default;
+}
+
+.console-refresh.is-loading svg {
+  animation: console-spin 900ms linear infinite;
+}
+
 .console-list-footer {
   display: flex;
   justify-content: space-between;
@@ -2176,6 +2207,10 @@ html[data-theme="dark"] .console-login-page {
 @keyframes console-mark-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.45; }
+}
+
+@keyframes console-spin {
+  to { transform: rotate(360deg); }
 }
 
 @keyframes console-pulse {

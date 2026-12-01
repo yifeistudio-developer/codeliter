@@ -4043,3 +4043,75 @@ html[data-theme="dark"] .skeleton-card {
     animation: none !important;
   }
 }
+
+/* ---------------- 列表刷新 ---------------- */
+
+.listing-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.refresh-button {
+  display: inline-flex;
+  min-height: 39px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid #e1e1e4;
+  border-radius: 3px;
+  color: #6b6b73;
+  background: #fff;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: color 180ms ease, border-color 180ms ease, background 180ms ease;
+}
+
+.refresh-button:hover {
+  border-color: #c9c9ce;
+  color: #18181b;
+  background: #fafafa;
+}
+
+.refresh-button svg {
+  transition: transform 200ms ease;
+}
+
+.refresh-button:active svg {
+  transform: rotate(-45deg);
+}
+
+html[data-theme="dark"] .refresh-button {
+  border-color: #3a3a42;
+  background: #1c1c21;
+  color: #b5b5bc;
+}
+
+html[data-theme="dark"] .refresh-button:hover {
+  border-color: #4b4b54;
+  background: #24242a;
+  color: #f4f4f5;
+}
+
+@media (max-width: 720px) {
+  .listing-actions {
+    width: 100%;
+  }
+
+  .listing-actions .content-search {
+    width: auto;
+    flex: 1;
+  }
+
+  .listing-actions .refresh-button {
+    min-height: 37px;
+  }
+
+  .projects-toolbar .listing-actions {
+    width: auto;
+    margin-left: auto;
+  }
+}
