@@ -1,4 +1,4 @@
-name: Build admin console
+name: Deploy admin console to Render
 
 on:
   push:
@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -40,9 +41,13 @@ jobs:
         env:
           VITE_API_BASE_URL: ${{ vars.CONSOLE_API_BASE_URL || 'https://api.codeliter.me' }}
           VITE_PUBLIC_SITE_URL: ${{ vars.CONSOLE_PUBLIC_SITE_URL || 'https://codeliter.me' }}
-      - name: Upload standalone static site
-        uses: actions/upload-artifact@v6
-        with:
-          name: console-static-site
-          path: frontend/console/dist
-          if-no-files-found: error
+      - name: Trigger Render deployment
+        env:
+          RENDER_CONSOLE_DEPLOY_HOOK_URL: ${{ secrets.RENDER_CONSOLE_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_CONSOLE_DEPLOY_HOOK_URL" ]; then
+            echo "::error::Set the RENDER_CONSOLE_DEPLOY_HOOK_URL GitHub Actions secret."
+            exit 1
+          fi
+          curl --fail --silent --show-error --output /dev/null \
+            --request POST "$RENDER_CONSOLE_DEPLOY_HOOK_URL"

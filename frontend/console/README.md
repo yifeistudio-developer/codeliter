@@ -29,7 +29,9 @@ npm run build
 npm run preview
 ```
 
-将 `dist/` 发布到管理台专用的静态站点/子域名根目录。`VITE_API_BASE_URL` 和 `VITE_PUBLIC_SITE_URL` 是 Vite 构建期公开配置；更改它们需要重新构建，不要将密钥放入 `VITE_` 变量。`.github/workflows/build-console.yml` 会独立构建并上传 `console-static-site` 工件，不会覆盖公开门户的 GitHub Pages 部署。自动构建从仓库变量 `CONSOLE_API_BASE_URL` 和 `CONSOLE_PUBLIC_SITE_URL` 读取这两个值；将工件部署到任意静态托管平台即可。
+`VITE_API_BASE_URL` 和 `VITE_PUBLIC_SITE_URL` 是 Vite 构建期公开配置；更改它们需要重新构建，不要将密钥放入 `VITE_` 变量。Render Static Site 应从仓库根目录构建，Build Command 使用 `npm --prefix frontend/console ci && npm --prefix frontend/console run build`，Publish Directory 使用 `frontend/console/dist`。在 Render 服务的 Environment 中设置 `VITE_API_BASE_URL=https://api.codeliter.me` 和 `VITE_PUBLIC_SITE_URL=https://codeliter.me`。
+
+`.github/workflows/build-console.yml` 会先测试并构建管理台，再调用 Render Deploy Hook 部署。将 Render 服务的 Deploy Hook URL 保存为仓库 Actions secret `RENDER_CONSOLE_DEPLOY_HOOK_URL`。自动部署由 Actions 负责，因此建议关闭 Render Auto-Deploy，避免重复部署。GitHub Actions 变量 `CONSOLE_API_BASE_URL` 和 `CONSOLE_PUBLIC_SITE_URL` 仅用于 CI 构建校验；Render 自己构建时使用 Render 服务中配置的环境变量。
 
 部署生产环境时：
 

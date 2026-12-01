@@ -34,7 +34,9 @@ type EditorSubmission =
   | { kind: "文章"; values: NoteInput }
   | { kind: "项目"; values: ProjectInput };
 
-const api = createAdminApi(import.meta.env.VITE_API_BASE_URL ?? "");
+const api = createAdminApi(
+  import.meta.env.VITE_API_BASE_URL?.trim() || "https://api.codeliter.me",
+);
 
 const navigation: { id: Section; label: string; icon: IconName }[] = [
   { id: "overview", label: "工作台", icon: "grid" },
