@@ -1,0 +1,44 @@
+@import url("https://fonts.googleapis.com/css2?family=Libre+Bodoni:wght@400;500;600;700&family=Public+Sans:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap");
+
+:root {
+  font-family: "Public Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color-scheme: light;
+  --color-primary: #18181b;
+  --color-secondary: #3f3f46;
+  --color-accent: #ec4899;
+  --color-accent-strong: #a62e69;
+  --color-accent-border: #e3c2d2;
+  --color-accent-surface: #fff6fb;
+  --color-accent-ink: #704458;
+  --color-background: #fafafa;
+  --color-surface: #fff;
+  --color-surface-muted: #f3f2f0;
+  --color-muted: #e8ecf0;
+  --color-border: #e4e4e7;
+  --color-subtle: #71717a;
+  --color-ring: #18181b;
+  --serif: "Libre Bodoni", "Noto Serif SC", "Songti SC", Georgia, serif;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  color: #f4f4f5;
+  background: #111114;
+  --color-primary: #f4f4f5;
+  --color-secondary: #dedee2;
+  --color-accent-strong: #f28bbb;
+  --color-accent-border: #633d54;
+  --color-accent-surface: #2a1d26;
+  --color-accent-ink: #ebc7d8;
+  --color-background: #111114;
+  --color-surface: #1c1c21;
+  --color-surface-muted: #17171b;
+  --color-muted: #27272c;
+  --color-border: #34343b;
+  --color-subtle: #b0b0b8;
+  --color-ring: #f4f4f5;
+}

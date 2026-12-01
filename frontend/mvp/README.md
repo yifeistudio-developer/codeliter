@@ -9,6 +9,10 @@ npm run dev
 
 首页导航、分类筛选、笔记分页和站内搜索可交互；支持中文/English、明/暗/随系统主题，并保存访客偏好。`/`、`/notes`、`/notes/:slug`、`/projects`、`/projects/:slug` 与 `/about` 为公开路由。当前内容为本地演示数据，尚未连接技术方案中的 Fastify API；管理端与论坛不属于首期 MVP。
 
+管理后台已拆分为可独立构建部署的应用，见 [`../console/README.md`](../console/README.md)。
+
+门户和管理台共用 `frontend/shared` 的品牌标志及基础颜色/字体令牌；页面布局和应用样式仍各自维护。
+
 门户设计规范与信息架构见 [`proto/README.md`](./proto/README.md)。
 
 ## 部署到 GitHub Pages

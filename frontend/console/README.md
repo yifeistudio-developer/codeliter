@@ -1,0 +1,45 @@
+# CodeLiter 管理后台
+
+管理后台是独立的 React + TypeScript + Vite 前端，可单独构建并部署到静态托管平台。它通过浏览器直接请求 Fastify 管理 API；认证使用服务端 HttpOnly 会话 Cookie，前端不保存管理员凭据或会话令牌。
+
+管理台与门户复用 `frontend/shared` 中的品牌标志和设计令牌；构建时会将资源打入各自的静态产物，不形成运行时部署依赖。
+
+## 本地开发
+
+要求 Node.js 26.13.1 或更高版本。
+
+```bash
+npm ci
+cp .env.example .env.local
+npm run dev
+```
+
+`.env.local` 中：
+
+- `VITE_API_BASE_URL`：后端 origin，不带路径，例如 `http://localhost:3000`。
+- `VITE_PUBLIC_SITE_URL`：公开门户地址，用于“查看站点”入口。
+
+开发时确保后端 `ADMIN_ORIGIN` 与 Vite 地址完全一致（默认 `http://localhost:5173`）。登录失败、配置缺失和 API 错误会显示在界面中。
+
+## 构建和部署
+
+```bash
+npm test
+npm run build
+npm run preview
+```
+
+将 `dist/` 发布到管理台专用的静态站点/子域名根目录。`VITE_API_BASE_URL` 和 `VITE_PUBLIC_SITE_URL` 是 Vite 构建期公开配置；更改它们需要重新构建，不要将密钥放入 `VITE_` 变量。`.github/workflows/build-console.yml` 会独立构建并上传 `console-static-site` 工件，不会覆盖公开门户的 GitHub Pages 部署。自动构建从仓库变量 `CONSOLE_API_BASE_URL` 和 `CONSOLE_PUBLIC_SITE_URL` 读取这两个值；将工件部署到任意静态托管平台即可。
+
+部署生产环境时：
+
+1. 将后端 `ADMIN_ORIGIN` 设置为管理台完整 origin（例如 `https://console.example.com`），后端 CORS 仅允许此 origin 并启用凭据。
+2. 生产环境的管理台和 API 都使用 HTTPS，并将 `VITE_API_BASE_URL` 配置为 API origin。
+3. 当前会话 Cookie 使用 `SameSite=Strict`。建议将管理台和 API 部署在同一站点下的不同子域名（例如 `console.example.com` 与 `api.example.com`）；不同站点之间的 Cookie 策略不在当前后端配置支持范围内。
+4. 每个后端环境仅接受一个 `ADMIN_ORIGIN`；本地、预发布和生产环境应分别配置。
+
+## 当前 API 能力边界
+
+- 已接入管理员登录、会话恢复/登出、文章和项目的读取、创建、编辑、删除。
+- 文章支持发布和撤回；后端创建项目时会直接公开。
+- 分类与标签管理、站点资料设置、访问分析和媒体上传尚无管理 API，界面会明确标示而不写入演示数据。

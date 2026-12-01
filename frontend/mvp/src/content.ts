@@ -460,7 +460,7 @@ export const profile = {
   bioEn: "Sharing the reasons behind technical decisions and the process of bringing ideas to life.",
   location: "杭州 · 中国",
   locationEn: "Hangzhou · China",
-  email: "hello@codeliter.dev",
+  email: "gyifeistudio@gmail.com",
   interests: ["系统设计", "开发者体验", "内容系统", "独立产品"],
   interestsEn: ["System Design", "Developer Experience", "Content Systems", "Indie Products"],
 };

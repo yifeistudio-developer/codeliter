@@ -7,5 +7,10 @@ export default defineConfig(({ mode }) => {
   return {
     base: env.VITE_BASE_PATH || "/",
     plugins: [react()],
+    resolve: {
+      alias: {
+        react: new URL("./node_modules/react", import.meta.url).pathname,
+      },
+    },
   };
 });
