@@ -4106,8 +4106,9 @@ html[data-theme="dark"] .refresh-button:hover {
     flex: 1;
   }
 
+  .listing-actions .content-search,
   .listing-actions .refresh-button {
-    min-height: 37px;
+    min-height: 40px;
   }
 
   .projects-toolbar .listing-actions {
