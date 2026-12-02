@@ -197,7 +197,7 @@ function Header({
     <header className={`site-header ${scrolled ? "is-scrolled" : ""}`}>
       <div className="header-inner">
         <Link href="/" className="wordmark" ariaLabel={t("homeAccessible")}>
-          <BrandMark />
+          <BrandMark className="wordmark-symbol" />
           <span className="wordmark-name">
             <span className="wordmark-code">Code</span><span className="wordmark-liter">Liter</span>
           </span>
@@ -289,7 +289,7 @@ function Footer() {
     <footer className="site-footer">
       <div className="footer-inner">
         <Link href="/" className="wordmark footer-wordmark">
-          <BrandMark />
+          <BrandMark className="wordmark-symbol" />
           <span className="wordmark-name">
             <span className="wordmark-code">Code</span><span className="wordmark-liter">Liter</span>
           </span>
