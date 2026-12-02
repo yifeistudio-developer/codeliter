@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -480,13 +481,22 @@ function PageIntro({ eyebrow, title, description, aside }: { eyebrow: string; ti
 
 function ContentSearch({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
   const t = useT();
+  const inputId = useId();
   return (
-    <label className="content-search">
-      <Icon name="search" size={18} />
-      <span className="visually-hidden">{label}</span>
-      <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={label} />
+    <div className="content-search">
+      <label className="content-search-affix" htmlFor={inputId}>
+        <Icon name="search" size={18} />
+        <span className="visually-hidden">{label}</span>
+      </label>
+      <input
+        id={inputId}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={label}
+        enterKeyHint="search"
+      />
       {value && <button type="button" className="clear-search" onClick={() => onChange("")} aria-label={t("clearSearch")}><Icon name="close" size={16} /></button>}
-    </label>
+    </div>
   );
 }
 
@@ -511,7 +521,7 @@ function FilterBar({
 }) {
   const t = useT();
   return (
-    <div className="filter-bar" aria-label={t("filterByCategory")}>
+    <div className="filter-bar" role="group" aria-label={t("filterByCategory")}>
       {categories.map((category) => (
         <button
           type="button"
