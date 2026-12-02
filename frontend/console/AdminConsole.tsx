@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import {
   AdminApiError,
   createAdminApi,
@@ -11,6 +11,7 @@ import {
   type TaxonomyInput,
 } from "./src/api";
 import { BrandMark } from "../shared/components/BrandMark";
+import { MarkdownPreview, estimateReading } from "./src/markdown";
 import "./console.css";
 
 type Section = "overview" | "notes" | "projects" | "categories" | "settings";
@@ -71,7 +72,16 @@ type IconName =
   | "sun"
   | "moon"
   | "trash"
-  | "check";
+  | "check"
+  | "back"
+  | "heading"
+  | "bold"
+  | "italic"
+  | "link"
+  | "list"
+  | "quote"
+  | "code"
+  | "codeblock";
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
@@ -95,6 +105,15 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     moon: <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z" />,
     trash: <><path d="M4 7h16M10 11v6M14 11v6" /><path d="M6 7l1 12.2A1.9 1.9 0 0 0 8.9 21h6.2a1.9 1.9 0 0 0 1.9-1.8L18 7M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" /></>,
     check: <path d="m5 12.5 4.5 4.5L19 7" />,
+    back: <><path d="M19 12H5" /><path d="m11 18-6-6 6-6" /></>,
+    heading: <><path d="M6 5v14" /><path d="M18 5v14" /><path d="M6 12h12" /></>,
+    bold: <><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7z" /><path d="M7 12h7a3.5 3.5 0 0 1 0 7H7z" /></>,
+    italic: <><path d="M10 5h6M8 19h6M14 5l-4 14" /></>,
+    link: <><path d="M10.5 13.5a4.5 4.5 0 0 0 6.4.4l2-2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1" /><path d="M13.5 10.5a4.5 4.5 0 0 0-6.4-.4l-2 2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1" /></>,
+    list: <><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></>,
+    quote: <><path d="M10 8H6v4h4c0 2.5-1 4-3 5" /><path d="M20 8h-4v4h4c0 2.5-1 4-3 5" /></>,
+    code: <><path d="m8 7-5 5 5 5" /><path d="m16 7 5 5-5 5" /></>,
+    codeblock: <><rect x="3" y="4.5" width="18" height="15" rx="2" /><path d="m9.5 10-2 2 2 2M14.5 10l2 2-2 2" /></>,
   };
 
   return (
@@ -685,7 +704,7 @@ function ContentEditor({
   onCancel: () => void;
   onSave: (submission: EditorSubmission) => Promise<void>;
 }) {
-  const [kind, setKind] = useState<ContentKind>(item?.kind ?? initialKind);
+  const kind: ContentKind = item?.kind ?? initialKind;
   const [slug, setSlug] = useState(item?.slug ?? "");
   const [title, setTitle] = useState(item?.title ?? "");
   const [summary, setSummary] = useState(item?.summary ?? "");
@@ -747,16 +766,6 @@ function ContentEditor({
         </div>
         <form onSubmit={submit}>
           <div className="console-form-body">
-            {!item && (
-              <div className="console-field">
-                <span>内容类型</span>
-                <div className="console-kind-toggle" role="group" aria-label="内容类型">
-                  {(["文章", "项目"] as const).map((value) => (
-                    <button key={value} type="button" className={kind === value ? "is-active" : ""} aria-pressed={kind === value} onClick={() => setKind(value)}>{value}</button>
-                  ))}
-                </div>
-              </div>
-            )}
             <label className="console-field">
               <span>Slug（公开 URL）</span>
               <input value={slug} onChange={(event) => setSlug(event.target.value)} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" title="仅使用小写字母、数字和连字符" disabled={Boolean(item)} required />
@@ -824,6 +833,613 @@ function ContentEditor({
   );
 }
 
+const NOTE_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function slugify(value: string) {
+  return value
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+    .replace(/-+$/g, "");
+}
+
+type NoteView = "write" | "split" | "preview";
+type NoteField = "title" | "slug" | "summary" | "body";
+type NoteTool = "h2" | "bold" | "italic" | "link" | "list" | "quote" | "code" | "codeblock";
+
+const NOTE_TOOLS: { key: NoteTool; label: string; icon: IconName }[] = [
+  { key: "h2", label: "二级标题", icon: "heading" },
+  { key: "bold", label: "粗体（⌘B）", icon: "bold" },
+  { key: "italic", label: "斜体（⌘I）", icon: "italic" },
+  { key: "link", label: "插入链接（⌘K）", icon: "link" },
+  { key: "list", label: "无序列表", icon: "list" },
+  { key: "quote", label: "引用", icon: "quote" },
+  { key: "code", label: "行内代码", icon: "code" },
+  { key: "codeblock", label: "代码块", icon: "codeblock" },
+];
+
+function noteSnapshot(value: {
+  title: string;
+  slug: string;
+  summary: string;
+  bodyMarkdown: string;
+  categoryId: string;
+  tagIds: string[];
+}) {
+  return JSON.stringify([
+    value.title,
+    value.slug,
+    value.summary,
+    value.bodyMarkdown,
+    value.categoryId,
+    [...value.tagIds].sort(),
+  ]);
+}
+
+function NoteEditor({
+  item,
+  categories,
+  tags,
+  onClose,
+  onCommitted,
+  saveNote,
+  publishNote,
+}: {
+  item?: ContentItem;
+  categories: AdminCategory[];
+  tags: AdminTag[];
+  onClose: () => void;
+  onCommitted: (note: AdminNote, published: boolean) => void;
+  saveNote: (input: NoteInput, slug: string | undefined) => Promise<AdminNote>;
+  publishNote: (slug: string) => Promise<AdminNote>;
+}) {
+  const [savedSlug, setSavedSlug] = useState<string | undefined>(item?.slug);
+  const [slug, setSlug] = useState(item?.slug ?? "");
+  const [slugTouched, setSlugTouched] = useState(Boolean(item));
+  const [title, setTitle] = useState(item?.title ?? "");
+  const [summary, setSummary] = useState(item?.summary ?? "");
+  const [bodyMarkdown, setBodyMarkdown] = useState(item?.bodyMarkdown ?? "");
+  const [categoryId, setCategoryId] = useState(item?.categoryId ?? "");
+  const [tagIds, setTagIds] = useState<string[]>(item?.tagIds ?? []);
+  const [status, setStatus] = useState<ContentStatus>(item?.status ?? "草稿");
+  const [view, setView] = useState<NoteView>(() =>
+    window.matchMedia("(min-width: 1180px)").matches ? "split" : "write",
+  );
+  const [savingAction, setSavingAction] = useState<"save" | "publish" | null>(null);
+  const [apiError, setApiError] = useState("");
+  const [attempted, setAttempted] = useState(false);
+  const [touched, setTouched] = useState<Partial<Record<NoteField, boolean>>>({});
+  const [savedAt, setSavedAt] = useState<Date>();
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState(() => noteSnapshot({
+    title: item?.title ?? "",
+    slug: item?.slug ?? "",
+    summary: item?.summary ?? "",
+    bodyMarkdown: item?.bodyMarkdown ?? "",
+    categoryId: item?.categoryId ?? "",
+    tagIds: item?.tagIds ?? [],
+  }));
+
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const slugRef = useRef<HTMLInputElement>(null);
+  const summaryRef = useRef<HTMLTextAreaElement>(null);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const summaryAlertRef = useRef<HTMLDivElement>(null);
+  const keepEditingRef = useRef<HTMLButtonElement>(null);
+
+  const stats = useMemo(() => estimateReading(bodyMarkdown), [bodyMarkdown]);
+  const dirty = noteSnapshot({ title, slug, summary, bodyMarkdown, categoryId, tagIds }) !== savedSnapshot;
+  const saving = savingAction !== null;
+
+  const errors = useMemo<Partial<Record<NoteField, string>>>(() => {
+    const next: Partial<Record<NoteField, string>> = {};
+    if (!title.trim()) next.title = "请填写文章标题。";
+    if (!slug.trim()) next.slug = "请填写 Slug，公开链接会用到它。";
+    else if (!NOTE_SLUG_PATTERN.test(slug.trim())) next.slug = "Slug 只能包含小写字母、数字和连字符。";
+    if (!summary.trim()) next.summary = "请填写摘要，它会显示在列表与搜索结果中。";
+    if (!bodyMarkdown.trim()) next.body = "正文还不能为空。";
+    return next;
+  }, [bodyMarkdown, slug, summary, title]);
+
+  const errorList = (["title", "slug", "summary", "body"] as NoteField[])
+    .filter((field) => errors[field])
+    .map((field) => ({ field, message: errors[field] as string }));
+  const showSummary = attempted && errorList.length > 0;
+  const showFieldError = (field: NoteField) => Boolean((touched[field] || attempted) && errors[field]);
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    titleRef.current?.focus();
+    return () => previous?.focus();
+  }, []);
+
+  useLayoutEffect(() => {
+    const element = titleRef.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight}px`;
+  }, [title]);
+
+  useLayoutEffect(() => {
+    const element = bodyRef.current;
+    if (!element) return;
+    if (!window.matchMedia("(max-width: 900px)").matches) {
+      element.style.height = "";
+      return;
+    }
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight}px`;
+  }, [bodyMarkdown, view]);
+
+  useEffect(() => {
+    if (confirmClose) keepEditingRef.current?.focus();
+  }, [confirmClose]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const handle = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handle);
+    return () => window.removeEventListener("beforeunload", handle);
+  }, [dirty]);
+
+  function markTouched(field: NoteField) {
+    setTouched((current) => ({ ...current, [field]: true }));
+  }
+
+  function handleTitleChange(value: string) {
+    const next = value.replace(/[\r\n]+/g, " ");
+    setTitle(next);
+    if (!savedSlug && !slugTouched) setSlug(slugify(next));
+  }
+
+  function generateSlug() {
+    const next = slugify(title);
+    setSlugTouched(true);
+    if (!next) {
+      markTouched("slug");
+      slugRef.current?.focus();
+      return;
+    }
+    setSlug(next);
+  }
+
+  function toggleTag(id: string) {
+    setTagIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  }
+
+  function focusField(field: NoteField) {
+    const target = field === "title" ? titleRef.current
+      : field === "slug" ? slugRef.current
+        : field === "summary" ? summaryRef.current
+          : bodyRef.current;
+    target?.focus();
+  }
+
+  function applyFormat(tool: NoteTool) {
+    const textarea = bodyRef.current;
+    if (!textarea) return;
+    const value = bodyMarkdown;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const selected = value.slice(start, end);
+    let next = value;
+    let nextStart = start;
+    let nextEnd = end;
+
+    if (tool === "bold" || tool === "italic" || tool === "code") {
+      const [open, close, fallback] = tool === "bold"
+        ? ["**", "**", "粗体文字"]
+        : tool === "italic" ? ["*", "*", "斜体文字"] : ["`", "`", "代码"];
+      const inner = selected || fallback;
+      next = `${value.slice(0, start)}${open}${inner}${close}${value.slice(end)}`;
+      nextStart = start + open.length;
+      nextEnd = nextStart + inner.length;
+    } else if (tool === "link") {
+      const label = selected || "链接文字";
+      const url = "https://";
+      next = `${value.slice(0, start)}[${label}](${url})${value.slice(end)}`;
+      nextStart = start + label.length + 3;
+      nextEnd = nextStart + url.length;
+    } else if (tool === "codeblock") {
+      const inner = selected || "代码";
+      const block = `\`\`\`\n${inner}\n\`\`\``;
+      next = `${value.slice(0, start)}${block}${value.slice(end)}`;
+      nextStart = start + 4;
+      nextEnd = nextStart + inner.length;
+    } else {
+      const prefix = tool === "h2" ? "## " : tool === "list" ? "- " : "> ";
+      const lineStart = value.lastIndexOf("\n", Math.max(start - 1, 0)) + 1;
+      const nextBreak = value.indexOf("\n", end);
+      const lineEnd = nextBreak === -1 ? value.length : nextBreak;
+      const block = value.slice(lineStart, lineEnd);
+      const lines = block.split("\n");
+      const prefixed = lines.every((line) => line.startsWith(prefix));
+      const updated = prefixed
+        ? lines.map((line) => line.slice(prefix.length)).join("\n")
+        : lines.map((line) => `${prefix}${line}`).join("\n");
+      next = `${value.slice(0, lineStart)}${updated}${value.slice(lineEnd)}`;
+      nextStart = lineStart;
+      nextEnd = lineStart + updated.length;
+    }
+
+    setBodyMarkdown(next);
+    requestAnimationFrame(() => {
+      textarea.focus();
+      textarea.setSelectionRange(nextStart, nextEnd);
+    });
+  }
+
+  function handleBodyKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const key = event.key.toLowerCase();
+    if (key === "b") {
+      event.preventDefault();
+      applyFormat("bold");
+    } else if (key === "i") {
+      event.preventDefault();
+      applyFormat("italic");
+    } else if (key === "k") {
+      event.preventDefault();
+      applyFormat("link");
+    }
+  }
+
+  function commitNote(note: AdminNote, submitted: NoteInput) {
+    const nextStatus: ContentStatus = note.status === "published" ? "已发布" : "草稿";
+    const current = fieldsRef.current;
+    setSavedSlug(note.slug);
+    setSlugTouched(true);
+    setSlug(note.slug);
+    // 保存期间用户仍在输入时，不覆盖新内容；快照仍以已提交的内容为准。
+    if (current.title.trim() === submitted.title) setTitle(submitted.title);
+    if (current.summary.trim() === submitted.summary) setSummary(submitted.summary);
+    if (current.bodyMarkdown.trim() === submitted.bodyMarkdown) setBodyMarkdown(submitted.bodyMarkdown);
+    setStatus(nextStatus);
+    setSavedSnapshot(noteSnapshot({
+      title: submitted.title,
+      slug: note.slug,
+      summary: submitted.summary,
+      bodyMarkdown: submitted.bodyMarkdown,
+      categoryId: submitted.categoryId ?? "",
+      tagIds: submitted.tagIds ?? [],
+    }));
+    setSavedAt(new Date());
+    setAttempted(false);
+    setTouched({});
+    onCommitted(note, nextStatus === "已发布");
+  }
+
+  async function submit(publish: boolean) {
+    setAttempted(true);
+    if (errorList.length) {
+      requestAnimationFrame(() => summaryAlertRef.current?.focus());
+      return;
+    }
+    const shouldPublish = publish && status !== "已发布";
+    setSavingAction(shouldPublish ? "publish" : "save");
+    setApiError("");
+    const input: NoteInput = {
+      slug: slug.trim(),
+      title: title.trim(),
+      summary: summary.trim(),
+      bodyMarkdown: bodyMarkdown.trim(),
+      categoryId: categoryId || null,
+      tagIds,
+    };
+    try {
+      const saved = await saveNote(input, savedSlug);
+      commitNote(saved, input);
+      if (shouldPublish) {
+        const published = await publishNote(saved.slug);
+        commitNote(published, input);
+      }
+    } catch (error) {
+      setApiError(errorMessage(error));
+    } finally {
+      setSavingAction(null);
+    }
+  }
+
+  function requestClose() {
+    if (saving) return;
+    if (dirty) setConfirmClose(true);
+    else onClose();
+  }
+
+  const latest = useRef({ saving, confirmClose });
+  latest.current = { saving, confirmClose };
+  const fieldsRef = useRef({ title, summary, bodyMarkdown });
+  fieldsRef.current = { title, summary, bodyMarkdown };
+  const closeRef = useRef(requestClose);
+  closeRef.current = requestClose;
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+
+  useEffect(() => {
+    const handle = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+      if (latest.current.confirmClose) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setConfirmClose(false);
+        }
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (!latest.current.saving) void submitRef.current(false);
+      } else if (mod && event.key === "Enter") {
+        event.preventDefault();
+        if (!latest.current.saving) void submitRef.current(true);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeRef.current();
+      }
+    };
+    window.addEventListener("keydown", handle);
+    return () => window.removeEventListener("keydown", handle);
+  }, []);
+
+  function trapFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Tab") return;
+    const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+      'a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+    )).filter((element) => !element.closest("[inert]") && element.getClientRects().length > 0);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  const savedTime = savedAt
+    ? new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(savedAt)
+    : "";
+
+  return (
+    <div className="note-editor" role="dialog" aria-modal="true" aria-label="文章编辑器" onKeyDown={trapFocus}>
+      <div className="note-editor-surface" inert={confirmClose || undefined}>
+        <header className="note-editor-topbar">
+          <button className="note-editor-back" type="button" onClick={requestClose} disabled={saving}>
+            <Icon name="back" size={16} />返回
+          </button>
+          <div className="note-editor-heading">
+            <span className="console-eyebrow">{savedSlug ? "内容管理 / 编辑文章" : "内容管理 / 新建文章"}</span>
+            <div className="note-editor-state">
+              <StatusBadge status={status} />
+              <span className={`note-save-state${!saving && dirty ? " is-dirty" : !saving && !savedAt && !item ? " is-unsaved" : ""}`} aria-live="polite">
+                {saving ? "正在保存…" : dirty ? "有未保存的更改" : savedAt ? `已保存 ${savedTime}` : item ? "所有更改已保存" : "尚未保存"}
+              </span>
+            </div>
+          </div>
+          <div className="note-editor-actions">
+            {status === "已发布" ? (
+              <button className="console-button console-button-primary" type="button" onClick={() => void submit(false)} disabled={saving}>
+                {savingAction === "save" ? "正在保存…" : "更新"} <Icon name="arrow" size={15} />
+              </button>
+            ) : (
+              <>
+                <button className="console-button console-button-quiet" type="button" onClick={() => void submit(false)} disabled={saving}>
+                  {savingAction === "save" ? "正在保存…" : "保存草稿"}
+                </button>
+                <button className="console-button console-button-primary" type="button" onClick={() => void submit(true)} disabled={saving}>
+                  {savingAction === "publish" ? "正在发布…" : "发布"} <Icon name="arrow" size={15} />
+                </button>
+              </>
+            )}
+          </div>
+        </header>
+        {apiError && <div className="note-editor-error" role="alert">{apiError}</div>}
+        <div className="note-editor-body">
+          <div className="note-editor-main">
+            {showSummary && (
+              <div className="note-editor-errors" role="alert" tabIndex={-1} ref={summaryAlertRef}>
+                <strong>还有 {errorList.length} 项需要完善</strong>
+                <ul>
+                  {errorList.map(({ field, message }) => (
+                    <li key={field}>
+                      <a href={`#note-field-${field}`} onClick={(event) => { event.preventDefault(); focusField(field); }}>{message}</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <label className="visually-hidden" htmlFor="note-field-title">文章标题</label>
+            <textarea
+              id="note-field-title"
+              ref={titleRef}
+              className="note-title-input"
+              rows={1}
+              value={title}
+              onChange={(event) => handleTitleChange(event.target.value)}
+              onBlur={() => markTouched("title")}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  bodyRef.current?.focus();
+                }
+              }}
+              placeholder="文章标题"
+              maxLength={200}
+              required
+              aria-invalid={showFieldError("title") || undefined}
+              aria-describedby={showFieldError("title") ? "note-title-error" : undefined}
+            />
+            {showFieldError("title") && <p className="note-field-error" id="note-title-error">{errors.title}</p>}
+            <div className="note-editor-toolrow">
+              <div className="note-view-tabs" role="group" aria-label="写作视图">
+                {([["write", "编辑"], ["split", "分屏"], ["preview", "预览"]] as const).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    data-mode={mode}
+                    aria-pressed={view === mode}
+                    className={view === mode ? "is-active" : ""}
+                    onClick={() => setView(mode)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="note-editor-stats">{stats.characters} 字 · 约 {stats.minutes} 分钟</span>
+            </div>
+            {showFieldError("body") && <p className="note-field-error" id="note-body-error">{errors.body}</p>}
+            <div className={`note-editor-panes is-${view}`}>
+              {view !== "preview" && (
+                <div className="note-pane is-write">
+                  <div className="note-toolbar" role="toolbar" aria-label="Markdown 格式">
+                    {NOTE_TOOLS.map((tool) => (
+                      <button
+                        key={tool.key}
+                        type="button"
+                        className="note-tool"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => applyFormat(tool.key)}
+                        title={tool.label}
+                        aria-label={tool.label}
+                      >
+                        <Icon name={tool.icon} size={16} />
+                      </button>
+                    ))}
+                  </div>
+                  <label className="visually-hidden" htmlFor="note-field-body">Markdown 正文</label>
+                  <textarea
+                    id="note-field-body"
+                    ref={bodyRef}
+                    className="note-textarea"
+                    value={bodyMarkdown}
+                    onChange={(event) => setBodyMarkdown(event.target.value)}
+                    onBlur={() => markTouched("body")}
+                    onKeyDown={handleBodyKeyDown}
+                    placeholder={"用 Markdown 写作。\n\n## 一个小标题\n\n支持 **粗体**、*斜体*、`行内代码`、[链接](https://) 与代码块。"}
+                    spellCheck={false}
+                    required
+                    aria-invalid={showFieldError("body") || undefined}
+                    aria-describedby={showFieldError("body") ? "note-body-error" : undefined}
+                  />
+                </div>
+              )}
+              {view !== "write" && (
+                <div className="note-pane is-preview">
+                  <MarkdownPreview source={bodyMarkdown} />
+                </div>
+              )}
+            </div>
+          </div>
+          <aside className="note-editor-aside">
+            <section className="note-side-section">
+              <h2>发布信息</h2>
+              <div className="console-field note-field">
+                <div className="note-field-head">
+                  <label htmlFor="note-field-slug">Slug（公开 URL）</label>
+                  {!savedSlug && <button className="note-field-action" type="button" onClick={generateSlug}>由标题生成</button>}
+                </div>
+                <input
+                  id="note-field-slug"
+                  ref={slugRef}
+                  value={slug}
+                  onChange={(event) => { setSlug(event.target.value); setSlugTouched(true); }}
+                  onBlur={() => markTouched("slug")}
+                  disabled={Boolean(savedSlug)}
+                  placeholder="hello-world"
+                  required
+                  aria-invalid={showFieldError("slug") || undefined}
+                  aria-describedby={showFieldError("slug") ? "note-slug-error" : "note-slug-hint"}
+                />
+                {showFieldError("slug")
+                  ? <small className="note-field-error" id="note-slug-error">{errors.slug}</small>
+                  : <small className="console-field-hint" id="note-slug-hint">{savedSlug ? "文章创建后 Slug 不可修改。" : "仅限小写字母、数字与连字符；发布后不可修改。"}</small>}
+              </div>
+              <label className="console-field">
+                <span>分类</span>
+                <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+                  <option value="">未分类</option>
+                  {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                </select>
+              </label>
+              <div className="console-field note-tags-field">
+                <span>标签</span>
+                {tags.length ? (
+                  <div className="note-tag-picker" role="group" aria-label="选择标签">
+                    {tags.map((tag) => {
+                      const selected = tagIds.includes(tag.id);
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          className={`note-tag${selected ? " is-selected" : ""}`}
+                          aria-pressed={selected}
+                          onClick={() => toggleTag(tag.id)}
+                        >
+                          {tag.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : <small className="console-field-hint">还没有标签，可在「分类与标签」中创建。</small>}
+              </div>
+            </section>
+            <section className="note-side-section">
+              <h2>摘要</h2>
+              <div className="console-field">
+                <textarea
+                  ref={summaryRef}
+                  value={summary}
+                  onChange={(event) => setSummary(event.target.value)}
+                  onBlur={() => markTouched("summary")}
+                  rows={5}
+                  maxLength={500}
+                  placeholder="一两句话说明这篇文章解决什么问题。"
+                  required
+                  aria-label="摘要"
+                  aria-invalid={showFieldError("summary") || undefined}
+                  aria-describedby={showFieldError("summary") ? "note-summary-error" : "note-summary-hint"}
+                />
+                {showFieldError("summary")
+                  ? <small className="note-field-error" id="note-summary-error">{errors.summary}</small>
+                  : <small className="console-field-hint console-field-meta" id="note-summary-hint"><span>显示在列表与搜索结果中</span><span>{summary.length}/500</span></small>}
+              </div>
+            </section>
+            <section className="note-side-section note-side-hints">
+              <h2>写作提示</h2>
+              <ul>
+                <li><kbd>⌘S</kbd><span>保存草稿</span></li>
+                <li><kbd>⌘B</kbd><span>粗体</span></li>
+                <li><kbd>⌘I</kbd><span>斜体</span></li>
+                <li><kbd>⌘K</kbd><span>插入链接</span></li>
+              </ul>
+            </section>
+          </aside>
+        </div>
+      </div>
+      {confirmClose && (
+        <div className="note-editor-guard" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmClose(false); }}>
+          <section className="console-modal console-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="note-close-title" aria-describedby="note-close-desc">
+            <div className="console-confirm-icon"><Icon name="note" size={20} /></div>
+            <h2 id="note-close-title">放弃未保存的更改？</h2>
+            <p id="note-close-desc">返回后，这篇文章尚未保存的内容会丢失。</p>
+            <div className="console-modal-actions">
+              <button ref={keepEditingRef} className="console-button console-button-quiet" type="button" onClick={() => setConfirmClose(false)}>继续编辑</button>
+              <button className="console-button console-button-danger" type="button" onClick={onClose}>放弃并返回</button>
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ConfirmDialog({
   item,
   onCancel,
@@ -866,8 +1482,9 @@ export default function AdminConsole({
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"全部" | ContentStatus>("全部");
   const [createOpen, setCreateOpen] = useState(false);
-  const [createKind, setCreateKind] = useState<ContentKind>("文章");
+  const [createKind, setCreateKind] = useState<ContentKind>("项目");
   const [editorItem, setEditorItem] = useState<ContentItem>();
+  const [noteEditor, setNoteEditor] = useState<{ item?: ContentItem } | null>(null);
   const [editorBusy, setEditorBusy] = useState(false);
   const [editorError, setEditorError] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -884,6 +1501,7 @@ export default function AdminConsole({
   const copy = sectionCopy[section];
   const siteHome = import.meta.env.VITE_PUBLIC_SITE_URL?.replace(/\/+$/, "") || undefined;
   const modalOpen = createOpen || Boolean(deleteTarget);
+  const overlayOpen = modalOpen || Boolean(noteEditor);
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -897,11 +1515,11 @@ export default function AdminConsole({
   }, [modalOpen]);
 
   useEffect(() => {
-    if (!modalOpen) return;
+    if (!overlayOpen) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = previous; };
-  }, [modalOpen]);
+  }, [overlayOpen]);
 
   useEffect(() => {
     if (!notice) return;
@@ -975,17 +1593,61 @@ export default function AdminConsole({
   }, [items, query, section, statusFilter]);
 
   function openCreate(kind: ContentKind = "文章") {
-    setCreateKind(kind);
+    if (kind === "文章") {
+      setNoteEditor({});
+      return;
+    }
+    setCreateKind("项目");
     setEditorItem(undefined);
     setEditorError("");
     setCreateOpen(true);
   }
 
   function openEdit(item: ContentItem) {
-    setCreateKind(item.kind);
+    if (item.kind === "文章") {
+      setNoteEditor({ item });
+      return;
+    }
+    setCreateKind("项目");
     setEditorItem(item);
     setEditorError("");
     setCreateOpen(true);
+  }
+
+  async function saveNote(input: NoteInput, slug: string | undefined): Promise<AdminNote> {
+    try {
+      return slug
+        ? await api.updateNote(slug, {
+          title: input.title,
+          summary: input.summary,
+          bodyMarkdown: input.bodyMarkdown,
+          categoryId: input.categoryId,
+          tagIds: input.tagIds,
+        })
+        : await api.createNote(input);
+    } catch (error) {
+      if (error instanceof AdminApiError && error.status === 401) setAuthenticated(false);
+      throw error;
+    }
+  }
+
+  async function publishNote(slug: string): Promise<AdminNote> {
+    try {
+      return await api.publishNote(slug);
+    } catch (error) {
+      if (error instanceof AdminApiError && error.status === 401) setAuthenticated(false);
+      throw error;
+    }
+  }
+
+  function handleNoteCommitted(note: AdminNote, published: boolean) {
+    setStatusFilter("全部");
+    setQuery("");
+    setSection("notes");
+    setRefreshKey((key) => key + 1);
+    if (published) {
+      setNotice({ text: `《${note.title}》已发布。`, tone: "success" });
+    }
   }
 
   async function submitContent(submission: EditorSubmission) {
@@ -1138,8 +1800,8 @@ export default function AdminConsole({
 
   return (
     <div className="console-app">
-      <a className="console-skip" href="#console-main">跳到主要内容</a>
-      <aside className={`console-sidebar${mobileNavOpen ? " is-open" : ""}`}>
+      <a className="console-skip" href="#console-main" inert={noteEditor ? true : undefined}>跳到主要内容</a>
+      <aside className={`console-sidebar${mobileNavOpen ? " is-open" : ""}`} inert={noteEditor ? true : undefined}>
         <a className="console-brand" href={siteHome} aria-label="CodeLiter 首页">
           <span className="console-brand-mark"><BrandMark /></span>
           <span className="console-wordmark"><strong>Code</strong><em>Liter</em><small>STUDIO</small></span>
@@ -1162,7 +1824,7 @@ export default function AdminConsole({
       </aside>
 
       {mobileNavOpen && <button className="console-mobile-scrim" type="button" aria-label="关闭导航" onClick={() => setMobileNavOpen(false)} />}
-      <div className="console-main">
+      <div className="console-main" inert={noteEditor ? true : undefined}>
         <header className="console-topbar">
           <button className="console-mobile-menu" type="button" aria-label={mobileNavOpen ? "关闭导航" : "打开导航"} onClick={() => setMobileNavOpen((open) => !open)}><Icon name={mobileNavOpen ? "close" : "menu"} /></button>
           <div className="console-breadcrumb"><span>CodeLiter</span><Icon name="chevron" size={14} /><strong>{copy.title}</strong></div>
@@ -1247,6 +1909,18 @@ export default function AdminConsole({
           tags={tags}
           onCancel={() => setCreateOpen(false)}
           onSave={submitContent}
+        />
+      )}
+      {noteEditor && (
+        <NoteEditor
+          key={noteEditor.item?.slug ?? "new-note"}
+          item={noteEditor.item}
+          categories={categories}
+          tags={tags}
+          onClose={() => setNoteEditor(null)}
+          onCommitted={handleNoteCommitted}
+          saveNote={saveNote}
+          publishNote={publishNote}
         />
       )}
       {deleteTarget && <ConfirmDialog item={deleteTarget} onCancel={() => setDeleteTarget(undefined)} onConfirm={confirmDelete} />}
