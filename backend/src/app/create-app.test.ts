@@ -246,6 +246,49 @@ test("public origin is allowed for cross-origin public API requests", async () =
   await app.close();
 });
 
+test("admin API preflight allows editing and deleting notes", async () => {
+  const app = createTestApp();
+  const headers = {
+    origin: "http://localhost:5173",
+    "access-control-request-headers": "content-type",
+  };
+  const editPreflight = await app.inject({
+    method: "OPTIONS",
+    url: "/api/v1/admin/notes/note",
+    headers: { ...headers, "access-control-request-method": "PATCH" },
+  });
+  const deletePreflight = await app.inject({
+    method: "OPTIONS",
+    url: "/api/v1/admin/notes/note",
+    headers: { ...headers, "access-control-request-method": "DELETE" },
+  });
+
+  assert.equal(editPreflight.statusCode, 204);
+  assert.equal(deletePreflight.statusCode, 204);
+  assert.equal(
+    editPreflight.headers["access-control-allow-origin"],
+    "http://localhost:5173",
+  );
+  assert.equal(
+    editPreflight.headers["access-control-allow-credentials"],
+    "true",
+  );
+  assert.match(
+    String(editPreflight.headers["access-control-allow-methods"]),
+    /PATCH/,
+  );
+  assert.match(
+    String(deletePreflight.headers["access-control-allow-methods"]),
+    /DELETE/,
+  );
+  assert.match(
+    String(editPreflight.headers["access-control-allow-headers"]),
+    /content-type/i,
+  );
+
+  await app.close();
+});
+
 test("health endpoints report liveness and readiness", async () => {
   const app = createTestApp();
   const unavailableApp = createTestApp({ readinessProbe: async () => false });

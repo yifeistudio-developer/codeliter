@@ -48,6 +48,9 @@ export function createApp(options: CreateAppOptions) {
   app.register(cors, {
     origin: [options.adminOrigin, options.publicOrigin],
     credentials: true,
+    // @fastify/cors 默认只允许 GET/HEAD/POST；PATCH（编辑）和 DELETE（删除）
+    // 的预检请求会被浏览器判为不允许的方法。
+    methods: ["GET", "HEAD", "POST", "PATCH", "DELETE"],
   });
   app.register(rateLimit, { global: false });
   registerApiResponseEnvelope(app);
