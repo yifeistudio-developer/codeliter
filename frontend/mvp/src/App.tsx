@@ -500,13 +500,30 @@ function ContentSearch({ value, onChange, label }: { value: string; onChange: (v
   );
 }
 
-function RefreshButton({ onRefresh }: { onRefresh: () => void }) {
+function RefreshButton({ onRefresh, refreshing = false }: { onRefresh: () => void; refreshing?: boolean }) {
   const t = useT();
   return (
-    <button type="button" className="refresh-button" onClick={onRefresh} title={t("refresh")}>
+    <button
+      type="button"
+      className={`refresh-button ${refreshing ? "is-refreshing" : ""}`}
+      onClick={onRefresh}
+      disabled={refreshing}
+      aria-busy={refreshing || undefined}
+      title={t("refresh")}
+    >
       <Icon name="refresh" size={15} />
       <span>{t("refresh")}</span>
     </button>
+  );
+}
+
+function ListingError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const t = useT();
+  return (
+    <div className="listing-error" role="alert">
+      <span>{message}</span>
+      <button type="button" className="listing-error-action" onClick={onRetry}>{t("retry")}</button>
+    </div>
   );
 }
 
@@ -537,7 +554,17 @@ function FilterBar({
   );
 }
 
-function NotesPage({ onSearch, onRefresh }: { onSearch: () => void; onRefresh: () => void }) {
+function NotesPage({
+  onSearch,
+  onRefresh,
+  refreshing,
+  refreshError,
+}: {
+  onSearch: () => void;
+  onRefresh: () => void;
+  refreshing: boolean;
+  refreshError?: Error;
+}) {
   const language = useLocale();
   const t = useT();
   const { notes } = useContent();
@@ -577,14 +604,25 @@ function NotesPage({ onSearch, onRefresh }: { onSearch: () => void; onRefresh: (
         <FilterBar categories={categories} activeKey={categoryKey} onChange={setCategoryKey} />
         <div className="listing-actions">
           <ContentSearch value={query} onChange={setQuery} label={t("searchNotes")} />
-          <RefreshButton onRefresh={onRefresh} />
+          <RefreshButton onRefresh={onRefresh} refreshing={refreshing} />
         </div>
       </div>
       <div className="listing-summary" aria-live="polite">
-        <span>{query || categoryKey !== "all" ? t("foundNotes", { count: filtered.length }) : t("noFilterNotes")}</span>
+        <span>
+          {refreshing
+            ? t("refreshing")
+            : query || categoryKey !== "all"
+              ? t("foundNotes", { count: filtered.length })
+              : t("noFilterNotes")}
+        </span>
         <button type="button" className="summary-search-link" onClick={onSearch}>{t("quickSearch")} <span>⌘ K</span></button>
       </div>
-      {visible.length > 0 ? (
+      {refreshError && !refreshing && <ListingError message={t("refreshFailed")} onRetry={onRefresh} />}
+      {refreshing ? (
+        <div aria-hidden="true">
+          <SkeletonList rows={pageSize} />
+        </div>
+      ) : visible.length > 0 ? (
         <div className="note-list notes-list-page">
           {visible.map((note, index) => <NoteRow key={note.slug} note={note} index={(page - 1) * pageSize + index} />)}
         </div>
@@ -596,7 +634,7 @@ function NotesPage({ onSearch, onRefresh }: { onSearch: () => void; onRefresh: (
           <button type="button" className="button button-outline" onClick={() => { setQuery(""); setCategoryKey("all"); }}>{t("clearFilters")}</button>
         </div>
       )}
-      {pageCount > 1 && (
+      {!refreshing && pageCount > 1 && (
         <nav className="pagination" aria-label={t("notesPagination")}>
           <button type="button" className="pagination-arrow" disabled={page === 1} onClick={() => setPage((current) => current - 1)} aria-label={t("previousPage")}><Icon name="back" size={16} /></button>
           {Array.from({ length: pageCount }, (_, index) => (
@@ -609,7 +647,15 @@ function NotesPage({ onSearch, onRefresh }: { onSearch: () => void; onRefresh: (
   );
 }
 
-function ProjectsPage({ onRefresh }: { onRefresh: () => void }) {
+function ProjectsPage({
+  onRefresh,
+  refreshing,
+  refreshError,
+}: {
+  onRefresh: () => void;
+  refreshing: boolean;
+  refreshError?: Error;
+}) {
   const language = useLocale();
   const t = useT();
   const { projects } = useContent();
@@ -633,13 +679,29 @@ function ProjectsPage({ onRefresh }: { onRefresh: () => void }) {
       <div className="projects-toolbar">
         <FilterBar categories={categories} activeKey={categoryKey} onChange={setCategoryKey} />
         <div className="listing-actions">
-          <span className="project-count">{t("projectsCountShort", { count: filtered.length })}</span>
-          <RefreshButton onRefresh={onRefresh} />
+          <span className="project-count">{refreshing ? t("refreshing") : t("projectsCountShort", { count: filtered.length })}</span>
+          <RefreshButton onRefresh={onRefresh} refreshing={refreshing} />
         </div>
       </div>
-      <div className="project-grid project-grid-page">
-        {filtered.map((project) => <ProjectCard key={project.slug} project={project} />)}
-      </div>
+      {refreshError && !refreshing && <ListingError message={t("refreshFailed")} onRetry={onRefresh} />}
+      {refreshing ? (
+        <div className="project-grid project-grid-page" aria-hidden="true">
+          {[0, 1].map((index) => (
+            <div className="skeleton-card" key={index}>
+              <span className="sk sk-card-art" />
+              <div className="skeleton-card-body">
+                <span className="sk sk-row-title" />
+                <span className="sk sk-line" />
+                <span className="sk sk-line short" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="project-grid project-grid-page">
+          {filtered.map((project) => <ProjectCard key={project.slug} project={project} />)}
+        </div>
+      )}
       <div className="project-note"><span className="project-note-mark">↗</span><p>{t("projectNote")}</p></div>
     </main>
   );
@@ -1004,7 +1066,9 @@ export default function App() {
   });
   const [contentLoading, setContentLoading] = useState(true);
   const [contentError, setContentError] = useState<Error>();
-  const [contentRequest, setContentRequest] = useState(0);
+  const [contentRequest, setContentRequest] = useState({ attempt: 0, manual: false });
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<Error>();
   const [language, setLanguage] = useState<Language>(() =>
     window.localStorage.getItem("codeliter-language") === "en" ? "en" : "zh",
   );
@@ -1017,7 +1081,14 @@ export default function App() {
   );
   const resolvedTheme = theme === "system" ? systemTheme : theme;
   const route = parseRoute(pathname);
-  const refreshContent = () => setContentRequest((attempt) => attempt + 1);
+  const refreshContent = () => {
+    setRefreshing(true);
+    setRefreshError(undefined);
+    setContentRequest((request) => ({ attempt: request.attempt + 1, manual: true }));
+  };
+  const reloadContent = () => {
+    setContentRequest((request) => ({ attempt: request.attempt + 1, manual: false }));
+  };
   const navigate = (path: string) => {
     const url = new URL(withBasePath(path), window.location.origin);
     window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
@@ -1029,19 +1100,32 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    setContentLoading(true);
+    const manual = contentRequest.manual;
     setContentError(undefined);
+    setRefreshError(undefined);
+    if (manual) {
+      setRefreshing(true);
+    } else {
+      setRefreshing(false);
+      setContentLoading(true);
+    }
     loadPublicContent()
       .then((loadedContent) => {
         if (active) setContent(loadedContent);
       })
       .catch((error: unknown) => {
-        if (active) {
-          setContentError(error instanceof Error ? error : new Error(String(error)));
+        if (!active) return;
+        const normalized = error instanceof Error ? error : new Error(String(error));
+        if (manual) {
+          setRefreshError(normalized);
+        } else {
+          setContentError(normalized);
         }
       })
       .finally(() => {
-        if (active) setContentLoading(false);
+        if (!active) return;
+        setContentLoading(false);
+        setRefreshing(false);
       });
     return () => {
       active = false;
@@ -1054,7 +1138,7 @@ export default function App() {
     if (previousPage.current === route.page) return;
     previousPage.current = route.page;
     if (route.page === "home" || route.page === "notes" || route.page === "projects") {
-      setContentRequest((attempt) => attempt + 1);
+      setContentRequest((request) => ({ attempt: request.attempt + 1, manual: false }));
     }
   }, [route.page]);
 
@@ -1133,8 +1217,21 @@ export default function App() {
   const pageContent = (
     <>
       {route.page === "home" && <HomePage onSearch={() => setSearchOpen(true)} />}
-      {route.page === "notes" && <NotesPage onSearch={() => setSearchOpen(true)} onRefresh={refreshContent} />}
-      {route.page === "projects" && <ProjectsPage onRefresh={refreshContent} />}
+      {route.page === "notes" && (
+        <NotesPage
+          onSearch={() => setSearchOpen(true)}
+          onRefresh={refreshContent}
+          refreshing={refreshing}
+          refreshError={refreshError}
+        />
+      )}
+      {route.page === "projects" && (
+        <ProjectsPage
+          onRefresh={refreshContent}
+          refreshing={refreshing}
+          refreshError={refreshError}
+        />
+      )}
       {route.page === "about" && <AboutPage />}
       {route.page === "note" && (activeNote ? <NoteDetail note={activeNote} /> : <NotFound />)}
       {route.page === "project" && (activeProject ? <ProjectDetail project={activeProject} /> : <NotFound />)}
@@ -1160,7 +1257,7 @@ export default function App() {
               {needsContent && contentLoading ? (
                 <LoadingScreen page={route.page} />
               ) : needsContent && contentError ? (
-                <ContentStatus error={contentError} onRetry={refreshContent} />
+                <ContentStatus error={contentError} onRetry={reloadContent} />
               ) : (
                 pageContent
               )}
